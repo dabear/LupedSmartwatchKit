@@ -368,7 +368,7 @@ public final class LupedSmartwatchManager: SmartwatchManager {
     }
 
     @MainActor
-    public func watchAlertDidIssue(_ alert: Alert, glucoseAlertType: SmartwatchGlucoseAlertType?, issuedAt: Date) {
+    public func hostDidIssueAlert(_ alert: Alert, glucoseAlertType: SmartwatchGlucoseAlertType?, issuedAt: Date) {
         let alert = LupedHostAlert(alert, glucoseAlertType: glucoseAlertType, issuedAt: issuedAt)
         activeAlerts[alert.identifier] = alert
         // Every fire (first or repeat) is a new event for the watch to buzz on.
@@ -380,7 +380,7 @@ public final class LupedSmartwatchManager: SmartwatchManager {
     }
 
     @MainActor
-    public func watchAlertDidRetract(_ identifier: Alert.Identifier) {
+    public func hostDidRetractAlert(_ identifier: Alert.Identifier) {
         guard let alert = activeAlerts.removeValue(forKey: identifier.value) else { return }
         smartwatchManagerDelegate?.smartwatchManagerDidUpdateState(self)
         logNote("\(Self.hostName) alert retracted: \(alert.title ?? identifier.value)", kind: .info)
@@ -390,7 +390,7 @@ public final class LupedSmartwatchManager: SmartwatchManager {
     /// Shows the host's alert notes (why an alert wasn't sent, when it repeats)
     /// next to the watch traffic. The host already wrote them to its device log.
     @MainActor
-    public func watchHostDidLog(_ message: String) {
+    public func hostDidLog(_ message: String) {
         transport.communicationLog.append(.info, "\(Self.hostName): \(message)")
     }
 

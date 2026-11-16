@@ -103,7 +103,7 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         XCTAssertEqual(bolus.minimumInterval, 5 * 60)
         XCTAssertEqual(bolus.dailyLimitInMaximumBoluses, 3)
         XCTAssertTrue(bolus.capsAtRecommendation)
-        XCTAssertEqual(LupedSmartwatchManager.carbEntryLimits, SmartwatchCarbEntryPolicy.Limits(requestWindow: LupedSmartwatchManager.requestWindow, minimumInterval: 5 * 60))
+        XCTAssertEqual(LupedSmartwatchManager.carbEntryLimits, LupedCarbEntryChecks.Limits(requestWindow: LupedSmartwatchManager.requestWindow, minimumInterval: 5 * 60))
     }
 
     // Luped Remote can be left out of a build; its saved switch is then
@@ -173,7 +173,7 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         XCTAssertTrue(log.entries.last?.message.hasPrefix("\(LupedSmartwatchManager.hostName) alert issued [warning], event \(manager.alertEvent): High Glucose") == true, log.text)
         XCTAssertEqual(delegate.logEntries.count, 1)
 
-        manager.watchHostDidLog("Next alert: from 11:25 if glucose stays above 10.0 mmol/L")
+        manager.hostDidLog("Next alert: from 11:25 if glucose stays above 10.0 mmol/L")
         XCTAssertEqual(log.entries.last?.message, "\(LupedSmartwatchManager.hostName): Next alert: from 11:25 if glucose stays above 10.0 mmol/L")
         XCTAssertEqual(log.entries.last?.kind, .info)
         XCTAssertEqual(delegate.logEntries.count, 1, "The host already logged its note")
@@ -295,7 +295,7 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         // Loop status reaches the watch (IOB/COB strip and loop ring).
         XCTAssertEqual(withExtras.loopStatus, LupedLoopStatus(insulinOnBoard: 1.2, carbsOnBoard: 15, lastLoopCompleted: start, isClosedLoop: true))
         XCTAssertEqual(withExtras.therapy, LupedTherapy(insulinSensitivity: 45, correctionRange: 100...110))
-        XCTAssertFalse(manager.watchHostDidReceiveURL(URL(string: "trio://smartwatch/callback")!))
+        XCTAssertFalse(manager.hostDidReceiveURL(URL(string: "trio://smartwatch/callback")!))
     }
 
     /// Presets go to Luped Remote only while it is on, with the running one
@@ -455,11 +455,11 @@ final class LupedSmartwatchManagerTests: XCTestCase {
 
     private func issue(_ manager: LupedSmartwatchManager, _ alert: Alert) {
         let kind = alert.identifier.alertIdentifier.components(separatedBy: ".").last ?? ""
-        manager.watchAlertDidIssue(alert, glucoseAlertType: SmartwatchGlucoseAlertType(rawValue: kind), issuedAt: Date())
+        manager.hostDidIssueAlert(alert, glucoseAlertType: SmartwatchGlucoseAlertType(rawValue: kind), issuedAt: Date())
     }
 
     private func retract(_ manager: LupedSmartwatchManager, _ kind: String) {
-        manager.watchAlertDidRetract(Alert.Identifier(managerIdentifier: "Trio", alertIdentifier: "glucose." + kind))
+        manager.hostDidRetractAlert(Alert.Identifier(managerIdentifier: "Trio", alertIdentifier: "glucose." + kind))
     }
 
     /// The watch's alert state (DATA index 8) is the most important active glucose
@@ -482,7 +482,7 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         retract(manager, "urgentLow")
         XCTAssertEqual(manager.hostAlertState, 1)
         let occlusion = Alert(identifier: Alert.Identifier(managerIdentifier: "Pump", alertIdentifier: "occlusion"), foregroundContent: nil, backgroundContent: Alert.Content(title: "Occlusion", body: "", acknowledgeActionButtonLabel: "OK"), trigger: .immediate, interruptionLevel: .critical)
-        manager.watchAlertDidIssue(occlusion, glucoseAlertType: nil, issuedAt: Date())
+        manager.hostDidIssueAlert(occlusion, glucoseAlertType: nil, issuedAt: Date())
         XCTAssertEqual(manager.hostAlertState, 1, "Non-glucose alerts don't set a state")
         for kind in ["low", "high", "predictedLow"] {
             retract(manager, kind)
@@ -496,10 +496,10 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         let manager = LupedSmartwatchManager(settings: LupedSettings(isEnabled: true))
         manager.smartwatchManagerDelegate = MockSmartwatchManagerDelegate()
         let trioLow = Alert(identifier: Alert.Identifier(managerIdentifier: "Trio", alertIdentifier: "glucose.low.3F2A9C1E"), foregroundContent: nil, backgroundContent: Alert.Content(title: "Low", body: "", acknowledgeActionButtonLabel: "OK"), trigger: .immediate, interruptionLevel: .critical)
-        manager.watchAlertDidIssue(trioLow, glucoseAlertType: .low, issuedAt: Date())
+        manager.hostDidIssueAlert(trioLow, glucoseAlertType: .low, issuedAt: Date())
         XCTAssertEqual(manager.hostAlertState, 1)
         let untyped = Alert(identifier: Alert.Identifier(managerIdentifier: "GlucoseAlertManager", alertIdentifier: "glucose.high"), foregroundContent: nil, backgroundContent: Alert.Content(title: "High", body: "", acknowledgeActionButtonLabel: "OK"), trigger: .immediate)
-        manager.watchAlertDidIssue(untyped, glucoseAlertType: nil, issuedAt: Date())
+        manager.hostDidIssueAlert(untyped, glucoseAlertType: nil, issuedAt: Date())
         XCTAssertEqual(manager.hostAlertState, 1, "An alert without a glucose type doesn't set a state")
     }
 
@@ -581,7 +581,7 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         let alert = try XCTUnwrap(restored.activeAlerts["GlucoseAlertManager.glucose.low"])
         XCTAssertEqual(alert.level, .critical)
         XCTAssertEqual(restored.hostAlertState, 1)
-        restored.watchAlertDidRetract(Alert.Identifier(managerIdentifier: "GlucoseAlertManager", alertIdentifier: "glucose.low"))
+        restored.hostDidRetractAlert(Alert.Identifier(managerIdentifier: "GlucoseAlertManager", alertIdentifier: "glucose.low"))
         XCTAssertEqual(restored.hostAlertState, 0, "the host's retraction names the same identifier")
     }
 
@@ -827,14 +827,14 @@ extension LupedSmartwatchManagerTests {
     /// Bolus history keeps 24 hours; an attempt is replaced by what was delivered.
     func testBolusHistoryBookkeeping() {
         let history = LupedRemoteHistory(defaults: isolatedDefaults())
-        let old = SmartwatchBolusPolicy.Delivery(date: Date(timeIntervalSinceNow: -25 * 3_600), units: 2)
-        let recent = SmartwatchBolusPolicy.Delivery(date: Date(timeIntervalSinceNow: -3_600), units: 1)
+        let old = LupedBolusChecks.Delivery(date: Date(timeIntervalSinceNow: -25 * 3_600), units: 2)
+        let recent = LupedBolusChecks.Delivery(date: Date(timeIntervalSinceNow: -3_600), units: 1)
         history.bolusDeliveries = [old, recent]
         XCTAssertEqual(history.bolusDeliveries, [recent], "pruned to 24 h")
 
         let attemptedAt = Date()
         history.bolusDeliveries = LupedRemoteHistory.bolusAttempted(at: attemptedAt, in: history.bolusDeliveries)
-        XCTAssertEqual(history.bolusDeliveries.last, SmartwatchBolusPolicy.Delivery(date: attemptedAt, units: 0))
+        XCTAssertEqual(history.bolusDeliveries.last, LupedBolusChecks.Delivery(date: attemptedAt, units: 0))
         history.bolusDeliveries = LupedRemoteHistory.bolusDelivered(0.75, attemptedAt: attemptedAt, in: history.bolusDeliveries)
         XCTAssertEqual(history.bolusDeliveries.map(\.units), [1, 0.75])
 

@@ -1,5 +1,5 @@
 //
-//  LupedRemotePolicy.swift
+//  LupedRemotePermissions.swift
 //  LupedSmartwatchKit
 //
 //  Copyright © 2026 LoopKit Authors. All rights reserved.
@@ -60,7 +60,7 @@ extension LupedSmartwatchManager {
     /// and at most 5 s ahead of the phone's clock: the allowed request ages.
     public static let requestWindow: ClosedRange<TimeInterval> = -5...30
 
-    static let bolusLimits = SmartwatchBolusPolicy.Limits(
+    static let bolusLimits = LupedBolusChecks.Limits(
         requestWindow: requestWindow,
         maximumGlucoseAge: 15 * 60,
         minimumInterval: 5 * 60,
@@ -68,7 +68,7 @@ extension LupedSmartwatchManager {
         capsAtRecommendation: true
     )
 
-    static let carbEntryLimits = SmartwatchCarbEntryPolicy.Limits(
+    static let carbEntryLimits = LupedCarbEntryChecks.Limits(
         requestWindow: requestWindow,
         minimumInterval: 5 * 60
     )
@@ -88,9 +88,9 @@ struct LupedRemoteHistory {
     let defaults: UserDefaults
 
     /// Watch boluses in the last 24 hours, attempts included (0 U).
-    var bolusDeliveries: [SmartwatchBolusPolicy.Delivery] {
+    var bolusDeliveries: [LupedBolusChecks.Delivery] {
         get {
-            defaults.data(forKey: Self.bolusDeliveriesKey).flatMap { try? JSONDecoder().decode([SmartwatchBolusPolicy.Delivery].self, from: $0) } ?? []
+            defaults.data(forKey: Self.bolusDeliveriesKey).flatMap { try? JSONDecoder().decode([LupedBolusChecks.Delivery].self, from: $0) } ?? []
         }
         nonmutating set {
             let dayStart = Date().addingTimeInterval(-Self.bolusHistoryInterval)
@@ -106,19 +106,19 @@ struct LupedRemoteHistory {
 
     /// The deliveries with an attempt at `date`: 0 U, so it counts for the time
     /// between boluses but not the daily total.
-    static func bolusAttempted(at date: Date, in deliveries: [SmartwatchBolusPolicy.Delivery]) -> [SmartwatchBolusPolicy.Delivery] {
-        deliveries + [SmartwatchBolusPolicy.Delivery(date: date, units: 0)]
+    static func bolusAttempted(at date: Date, in deliveries: [LupedBolusChecks.Delivery]) -> [LupedBolusChecks.Delivery] {
+        deliveries + [LupedBolusChecks.Delivery(date: date, units: 0)]
     }
 
     /// The attempt at `attemptedAt` was refused before the pump was asked: it
     /// doesn't count for the time between boluses.
-    static func bolusAttemptRefused(at attemptedAt: Date, in deliveries: [SmartwatchBolusPolicy.Delivery]) -> [SmartwatchBolusPolicy.Delivery] {
-        deliveries.filter { $0 != SmartwatchBolusPolicy.Delivery(date: attemptedAt, units: 0) }
+    static func bolusAttemptRefused(at attemptedAt: Date, in deliveries: [LupedBolusChecks.Delivery]) -> [LupedBolusChecks.Delivery] {
+        deliveries.filter { $0 != LupedBolusChecks.Delivery(date: attemptedAt, units: 0) }
     }
 
     /// The attempt at `attemptedAt` delivered `units`: they count toward the daily total too.
-    static func bolusDelivered(_ units: Double, attemptedAt: Date, in deliveries: [SmartwatchBolusPolicy.Delivery]) -> [SmartwatchBolusPolicy.Delivery] {
-        deliveries.filter { $0 != SmartwatchBolusPolicy.Delivery(date: attemptedAt, units: 0) }
-            + [SmartwatchBolusPolicy.Delivery(date: attemptedAt, units: units)]
+    static func bolusDelivered(_ units: Double, attemptedAt: Date, in deliveries: [LupedBolusChecks.Delivery]) -> [LupedBolusChecks.Delivery] {
+        deliveries.filter { $0 != LupedBolusChecks.Delivery(date: attemptedAt, units: 0) }
+            + [LupedBolusChecks.Delivery(date: attemptedAt, units: units)]
     }
 }

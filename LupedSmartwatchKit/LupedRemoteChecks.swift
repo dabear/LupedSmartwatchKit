@@ -14,7 +14,7 @@ import LoopKit
 // ages in seconds (`ClosedRange<TimeInterval>`, as `-5...30`), which Luped also
 // checks mute and preset requests against. The host doesn't call these; it
 // applies its own limits to every action (see `SmartwatchManagerDelegate`).
-// Luped's numbers are in `LupedRemotePolicy.swift`.
+// Luped's numbers are in `LupedRemotePermissions.swift`.
 
 /// Decides whether a bolus requested on the watch may be passed to the host.
 ///
@@ -28,8 +28,8 @@ import LoopKit
 /// While a bolus it allowed is being delivered, Luped answers further
 /// requests with `.inProgress`: their result follows, and a failure could lead
 /// the user to bolus again.
-struct SmartwatchBolusPolicy {
-    /// How strict the policy is; Luped's values are in `LupedRemotePolicy.swift`.
+struct LupedBolusChecks {
+    /// How strict the checks are; Luped's values are in `LupedRemotePermissions.swift`.
     struct Limits: Equatable, Sendable {
         /// How old a request may be, in seconds: confirmed on the watch at most
         /// `upperBound` ago, and dated at most `-lowerBound` in the future (as
@@ -166,7 +166,7 @@ struct SmartwatchBolusPolicy {
 /// Decides whether a carb entry requested on the watch may be passed to the host.
 /// In a closed loop the host may dose for it, so it gets checks like a bolus. The
 /// host still applies its own maximum carb entry.
-struct SmartwatchCarbEntryPolicy {
+struct LupedCarbEntryChecks {
     struct Limits: Equatable, Sendable {
         /// How old a request may be, in seconds, as for a bolus.
         var requestWindow: ClosedRange<TimeInterval>

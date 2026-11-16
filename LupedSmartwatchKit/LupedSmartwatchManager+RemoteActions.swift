@@ -11,7 +11,7 @@ import LupedKit
 
 /// Requests from the watch (mute, carbs, signed boluses, override and temp target presets). The host applies only its
 /// own limits, such as the maximum bolus, so the plugin decides first: the user's switch for the action in the Pebble
-/// settings, then Luped's limits (`LupedRemotePolicy.swift`) with LoopKit's shared policy. Each request and its outcome
+/// settings, then Luped's checks (`LupedRemoteChecks.swift`) with its limits (`LupedRemotePermissions.swift`). Each request and its outcome
 /// goes to the device log, with the wording the hosts used when they made these checks. Each request is answered on
 /// `RESULT`.
 extension LupedSmartwatchManager {
@@ -110,11 +110,11 @@ extension LupedSmartwatchManager {
     }
 
     /// A signed bolus the watch chose (LupedKit has checked the signature, timing
-    /// and resends): checked with `SmartwatchBolusPolicy` and Luped's limits, then
+    /// and resends): checked with `LupedBolusChecks` and Luped's limits, then
     /// passed to the host. With carbs, like Loop's and Trio's Apple Watch apps:
     /// the carbs are added first, then the bolus is checked against the host's
     /// recommendation read after them, which includes them; without the carbs
-    /// there is no bolus. The policy checks the switch, request age, recent
+    /// there is no bolus. The checks cover the switch, request age, recent
     /// glucose, maximum bolus, recommendation (skipped when `forced`) and rate
     /// limits; the host then applies its own limits.
     @MainActor
@@ -180,7 +180,7 @@ extension LupedSmartwatchManager {
             transport.sendResult("\(action):refused", reason: .inProgress)
             return
         }
-        let policy = SmartwatchBolusPolicy(
+        let checks = LupedBolusChecks(
             limits: Self.bolusLimits,
             isAllowed: isLupedRemoteOn && remotePermissions.bolus,
             recommendedBolus: recommendedBolus,
@@ -190,7 +190,7 @@ extension LupedSmartwatchManager {
             roundToSupportedVolume: { Self.roundToSupportedBolusVolume($0, volumes: volumes) }
         )
         let allowed: Double
-        switch policy.evaluate(units: units, requestedAt: requestedAt, isForced: forced, now: Date()) {
+        switch checks.evaluate(units: units, requestedAt: requestedAt, isForced: forced, now: Date()) {
         case .failure(let error):
             let text = { (value: Double?) in value.map { String(format: "%.2f U", $0) } ?? "none" }
             let notAllowedReason = error == .notAllowed ? (isLupedRemoteOn ? "Allow Boluses from Watch is off; " : "Luped Remote is off; ") : ""
@@ -308,7 +308,7 @@ extension LupedSmartwatchManager {
         }
     }
 
-    /// Checks the carbs with `SmartwatchCarbEntryPolicy` and Luped's limits, takes
+    /// Checks the carbs with `LupedCarbEntryChecks` and Luped's limits, takes
     /// the rate-limit slot and asks the host to add them, logging each step.
     ///
     /// - Returns: The grams the host added.
@@ -329,14 +329,14 @@ extension LupedSmartwatchManager {
         }
         let history = remoteHistory
         let previousEntry = history.lastCarbEntry
-        let policy = SmartwatchCarbEntryPolicy(
+        let checks = LupedCarbEntryChecks(
             limits: Self.carbEntryLimits,
             isAllowed: refusal == nil,
             // The host applies its own maximum in any case.
             maximumGrams: maximumGrams ?? .infinity,
             lastEntry: previousEntry
         )
-        if case .failure(let error) = policy.evaluate(grams: grams, requestedAt: requestedAt, now: Date()) {
+        if case .failure(let error) = checks.evaluate(grams: grams, requestedAt: requestedAt, now: Date()) {
             let next = error == .rateLimited ? previousEntry.map { "5 min between entries from the watch; next at \(Self.timeText($0.addingTimeInterval(Self.carbEntryLimits.minimumInterval)))" } : nil
             let detail = [refusal, next].compactMap { $0 }.joined(separator: "; ")
             logNote("Carb entry request rejected: \(error)\(detail.isEmpty ? "" : " (\(detail))")", kind: .error)
