@@ -99,7 +99,6 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         XCTAssertEqual(LupedSmartwatchManager.requestWindow, -5...30)
         let bolus = LupedSmartwatchManager.bolusLimits
         XCTAssertEqual(bolus.requestWindow, LupedSmartwatchManager.requestWindow)
-        XCTAssertEqual(bolus.maximumContextAge, 15 * 60)
         XCTAssertEqual(bolus.maximumGlucoseAge, 15 * 60)
         XCTAssertEqual(bolus.minimumInterval, 5 * 60)
         XCTAssertEqual(bolus.dailyLimitInMaximumBoluses, 3)
@@ -390,20 +389,16 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         XCTAssertFalse(manager.transport.communicationLog.entries.contains { $0.message.hasPrefix("Debug forecast") })
     }
 
-    /// With Luped Remote on, presets are read and a bolus context is issued from
-    /// the host's recommendation, maximum bolus and volumes. The context stays
-    /// while they and the newest reading are unchanged.
-    /// The changes of one loop cycle arrive one by one; they are read once,
-    /// with one recommendation for the bolus context.
+    /// The changes of one loop cycle arrive one by one; they are read once.
     func testABurstOfHostChangesIsReadOnce() async throws {
         let manager = LupedSmartwatchManager(settings: LupedSettings(isEnabled: false, remoteEnabled: true))
         let delegate = MockSmartwatchManagerDelegate()
         manager.smartwatchManagerDelegate = delegate
         delegate.glucoseSamples = [sample(120, minutes: 5)]
-        delegate.recommendation = .success(1.2)
+        let loopReads = { delegate.reads.filter { $0 == "loop" }.count }
         manager.hostDataDidChange(.all)
         await manager.hostReadTask?.value
-        XCTAssertEqual(delegate.recommendationRequests, [0], ".all is read at once")
+        XCTAssertEqual(loopReads(), 1, ".all is read at once")
 
         let interval = LupedSmartwatchManager.hostChangeCoalescingInterval
         LupedSmartwatchManager.hostChangeCoalescingInterval = 0.2
@@ -412,55 +407,39 @@ final class LupedSmartwatchManagerTests: XCTestCase {
             manager.hostDataDidChange(changes)
             await Task.yield()
         }
-        XCTAssertEqual(delegate.recommendationRequests, [0], "nothing read while changes are collected")
-        try await waitUntil { delegate.recommendationRequests.count == 2 }
+        XCTAssertEqual(loopReads(), 1, "nothing read while changes are collected")
+        try await waitUntil { loopReads() == 2 }
         await manager.hostReadTask?.value
         try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(delegate.recommendationRequests, [0, 0], "one read for the burst")
+        XCTAssertEqual(loopReads(), 2, "one read for the burst")
         XCTAssertNil(manager.pendingHostChangesTask)
     }
 
-    /// A bolus request reads changes still being collected first, so the
-    /// context it is checked against counts them.
-    func testABolusReadsCollectedChangesFirst() async throws {
-        let (manager, delegate) = await remoteManager(defaults: isolatedDefaults())
-        let interval = LupedSmartwatchManager.hostChangeCoalescingInterval
-        LupedSmartwatchManager.hostChangeCoalescingInterval = 60
-        defer { LupedSmartwatchManager.hostChangeCoalescingInterval = interval }
-        let before = delegate.recommendationRequests.count
-        manager.hostDataDidChange(.loop)
-        manager.requestBolus(0.5, requestedAt: Date())
-        try await waitUntil { delegate.events.contains("bolus 0.50") }
-        XCTAssertGreaterThan(delegate.recommendationRequests.count, before, "the collected change was read before the bolus")
-        XCTAssertNil(manager.pendingHostChangesTask)
-    }
-
-    func testBolusContextIsIssuedFromTheHost() async throws {
+    /// With Luped Remote on, the host's changes read its presets but no bolus
+    /// recommendation: a bolus asks for one when it is requested.
+    func testHostChangesDontAskForARecommendation() async throws {
         let manager = LupedSmartwatchManager(settings: LupedSettings(isEnabled: false, remoteEnabled: true))
         let delegate = MockSmartwatchManagerDelegate()
         manager.smartwatchManagerDelegate = delegate
         delegate.glucoseSamples = [sample(120, minutes: 5)]
-        delegate.recommendation = .success(1.2)
-
         manager.hostDataDidChange(.all)
         await manager.hostReadTask?.value
         XCTAssertTrue(delegate.reads.contains("presets"))
-        let context = try XCTUnwrap(manager.bolusContext)
-        XCTAssertEqual(context.recommendedBolus, 1.2)
-        XCTAssertEqual(context.maximumBolus, 5)
-        XCTAssertEqual(context.bolusIncrement ?? 0, 0.05, accuracy: 0.0001)
+        XCTAssertEqual(delegate.recommendationRequests, [])
+    }
+
+    /// A bolus is checked against the host's recommendation read for it.
+    func testABolusIsCheckedAgainstTheRecommendationNow() async throws {
+        let (manager, delegate) = await remoteManager(defaults: isolatedDefaults())
+        delegate.recommendation = .success(0.3)
+        manager.requestBolus(0.5, requestedAt: Date())
+        try await waitUntil { self.logged(delegate, "Bolus request rejected by Luped's checks: exceedsRecommendation") }
         XCTAssertEqual(delegate.recommendationRequests, [0])
 
-        manager.hostDataDidChange(.loop)
-        manager.flushHostChanges()
-        await manager.hostReadTask?.value
-        XCTAssertEqual(manager.bolusContext, context, "unchanged inputs keep the context")
-
-        delegate.glucoseSamples.append(sample(125, minutes: 10))
-        manager.hostDataDidChange(.glucose)
-        manager.flushHostChanges()
-        await manager.hostReadTask?.value
-        XCTAssertNotEqual(manager.bolusContext, context, "a new reading gives a new context")
+        delegate.recommendation = .success(1)
+        manager.requestBolus(0.5, requestedAt: Date())
+        try await waitUntil { delegate.events.contains("bolus 0.50") }
+        XCTAssertEqual(delegate.recommendationRequests, [0, 0])
     }
 
     private func glucoseAlert(_ kind: String, _ level: Alert.InterruptionLevel = .timeSensitive, title: String? = nil) -> Alert {
@@ -768,7 +747,7 @@ extension LupedSmartwatchManagerTests {
         XCTAssertTrue(logged(delegate, "Mute request from the watch refused: expiredRequest"))
     }
 
-    /// A bolus is checked against the context the plugin issued and delivered;
+    /// A bolus is checked against the host's recommendation and delivered;
     /// the next one within 5 minutes is refused, and one over the recommendation
     /// is refused unless forced.
     func testWatchBolusIsCheckedThenDelivered() async throws {
@@ -805,7 +784,7 @@ extension LupedSmartwatchManagerTests {
         manager.requestBolus(0.5, requestedAt: Date())
         try await waitUntil { self.logged(delegate, "\(LupedSmartwatchManager.hostName) refused the watch's bolus request (deliveryFailed") }
         XCTAssertEqual(manager.remoteHistory.bolusDeliveries.map(\.units), [0])
-        try await waitUntil("a new context after the attempt spent it") { manager.bolusContextIssuer.current != nil }
+        try await waitUntil("the attempt is over") { !manager.isDeliveringBolus }
 
         delegate.bolusError = nil
         manager.requestBolus(0.5, requestedAt: Date())
@@ -820,7 +799,7 @@ extension LupedSmartwatchManagerTests {
         manager.requestBolus(0.5, requestedAt: Date())
         try await waitUntil { self.logged(delegate, "\(LupedSmartwatchManager.hostName) is still delivering another bolus; this request is refused") }
         XCTAssertEqual(manager.remoteHistory.bolusDeliveries, [])
-        try await waitUntil("a new context after the attempt") { manager.bolusContextIssuer.current != nil }
+        try await waitUntil("the attempt is over") { !manager.isDeliveringBolus }
 
         delegate.bolusError = nil
         manager.requestBolus(0.5, requestedAt: Date())
@@ -869,7 +848,7 @@ extension LupedSmartwatchManagerTests {
     }
 
     /// With carbs, the carbs go to the host first, then the bolus is checked
-    /// against a context whose recommendation counts them.
+    /// against a recommendation that counts them.
     func testBolusWithCarbsAddsTheCarbsFirst() async throws {
         let (manager, delegate) = await remoteManager(defaults: isolatedDefaults())
         delegate.events.removeAll()

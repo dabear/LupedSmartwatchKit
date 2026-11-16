@@ -62,7 +62,6 @@ extension LupedSmartwatchManager {
 
     public static let bolusLimits = SmartwatchBolusPolicy.Limits(
         requestWindow: requestWindow,
-        maximumContextAge: 15 * 60,
         maximumGlucoseAge: 15 * 60,
         minimumInterval: 5 * 60,
         dailyLimitInMaximumBoluses: 3,

@@ -50,7 +50,7 @@ public final class LupedSmartwatchManager: SmartwatchManager {
         var loopState: Bool
         /// Therapy values for the status lines the phone formats from them.
         var therapy: Bool
-        /// Luped Remote's preset lists and bolus context, while it is on.
+        /// Luped Remote's preset lists, while it is on.
         var remote: Bool
     }
 
@@ -153,11 +153,9 @@ public final class LupedSmartwatchManager: SmartwatchManager {
     /// Changes the host signalled that aren't read yet, and the timer that reads them.
     @MainActor var pendingHostChanges: SmartwatchHostDataChange = []
     @MainActor var pendingHostChangesTask: Task<Void, Never>?
-    /// Hands out the bolus context and tracks the watch bolus being delivered.
-    @MainActor var bolusContextIssuer = SmartwatchBolusContextIssuer()
-    /// The context last issued, which a bolus request quotes. It stays after a
-    /// bolus spent it, so a resend of that bolus is recognised as in progress.
-    @MainActor var bolusContext: SmartwatchBolusContext?
+    /// Whether a watch bolus Luped passed on is being delivered: a request
+    /// meanwhile gets inProgress, as that bolus's result follows.
+    @MainActor var isDeliveringBolus = false
     /// Luped Remote's recent boluses and last carb entry, for the rate limits.
     @MainActor var remoteHistory = LupedRemoteHistory(defaults: .standard)
     @MainActor var transportIfStarted: LupedTransport?

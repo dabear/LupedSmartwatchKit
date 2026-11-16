@@ -134,8 +134,7 @@ struct LupedHostData {
 extension LupedSmartwatchManager {
     /// Reads what changed, then sends the watch what it now shows. Only what
     /// the watch shows is read: glucose always, the loop state and therapy
-    /// values for the chosen display, presets and the bolus context while Luped
-    /// Remote is on. A new reading is sent before the loop runs on it, with the
+    /// values for the chosen display, presets while Luped Remote is on. A new reading is sent before the loop runs on it, with the
     /// previous loop result; LupedKit holds it briefly for the loop result.
     ///
     /// A host reports each change at once, and one loop cycle brings several
@@ -179,7 +178,7 @@ extension LupedSmartwatchManager {
     }
 
     /// Runs `work` after the host reads queued before it, so a slower read can't
-    /// overwrite a newer one, and a bolus context can't be issued from older inputs.
+    /// overwrite a newer one.
     @MainActor
     @discardableResult
     func enqueueHostRead(_ work: @escaping @MainActor (LupedSmartwatchManager) async -> Void) -> Task<Void, Never> {
@@ -240,12 +239,6 @@ extension LupedSmartwatchManager {
                 activeTempTarget: await delegate.smartwatchManagerActiveTempTarget(self)
             )
         }
-        // A new context after every change to what a recommendation is computed
-        // from (presets change the target), so a bolus is checked against the
-        // host's current state.
-        if reads.remote {
-            await issueBolusContext(delegate)
-        }
     }
 
     /// The host's absorption times, or `nil` when it has none or any of them
@@ -260,24 +253,6 @@ extension LupedSmartwatchManager {
             return nil
         }
         return LupedHostData.CarbAbsorptionTimes(fast: times.fast, medium: times.medium, slow: times.slow)
-    }
-
-    /// Issues the bolus context from the host's recommendation now, its maximum
-    /// bolus and the pump's volumes. The issuer keeps the context while these and
-    /// the newest reading are unchanged; a bolus without a current context is
-    /// refused as a stale context.
-    @MainActor
-    func issueBolusContext(_ delegate: SmartwatchManagerDelegate) async {
-        let recommendedBolus = try? await delegate.smartwatchManager(self, recommendBolusForCarbs: 0, absorptionTime: nil)
-        let maximumBolus = await delegate.smartwatchManagerMaximumBolus(self)
-        let supportedBolusVolumes = await delegate.smartwatchManagerSupportedBolusVolumes(self)
-        bolusContext = bolusContextIssuer.context(
-            recommendedBolus: recommendedBolus,
-            maximumBolus: maximumBolus,
-            supportedBolusVolumes: supportedBolusVolumes,
-            latestGlucoseDate: hostData.latestGlucoseDate,
-            now: Date()
-        )
     }
 
     /// Whether the host has temp targets (Trio), for the settings' temp target

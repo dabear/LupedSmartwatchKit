@@ -23,7 +23,7 @@ it buzzes and colours its ring from Loop's alerts.
 
 The plugin reads only what the watch shows: glucose always (3 hours, of which
 the watch gets 2), the loop state and therapy values for the chosen display,
-presets and the bolus context while Luped Remote is on (`HostReads`).
+presets while Luped Remote is on (`HostReads`).
 Everything is converted to mg/dL at the edge; the display unit goes separately.
 
 ## On the watch
@@ -75,14 +75,14 @@ plugin decides first:
   clock skew).
 - Boluses and carbs are checked with LoopKit's `SmartwatchBolusPolicy` and
   `SmartwatchCarbEntryPolicy` and Luped's limits (`LupedRemotePolicy.swift`):
-  glucose and bolus context at most 15 minutes old, at most the
-  recommendation unless forced, 5 minutes between boluses, 3 × the maximum
+  glucose at most 15 minutes old, at most the host's recommendation unless
+  forced, 5 minutes between boluses, 3 × the maximum
   bolus per 24 hours, and 5 minutes between carb entries. These are the values
   Loop applied before the checks moved into the plugin.
-- The plugin issues the bolus context after the host's changes, from the
-  host's recommendation, maximum bolus and the pump's volumes; a bolus spends
-  it. Changes are collected for 1 s and read together (a loop cycle signals
-  several), and a bolus request reads the collected ones first.
+- For each bolus request the plugin reads the host's recommendation, maximum
+  bolus and the pump's volumes, and checks against those. A request while a
+  bolus is being delivered gets inProgress. The host's changes are collected
+  for 1 s and read together (a loop cycle signals several).
 - The recent boluses and the last carb entry are kept in `UserDefaults` under
   the plugin's own keys, not in `rawState`, so deleting and adding the Pebble
   again doesn't reset them. A bolus attempt counts for the 5-minute gap even
@@ -108,8 +108,9 @@ Boluses are only ever signed (elbbepTransport):
 - LupedKit checks the key, session, MAC (constant time), sequence, and that the
   request is at most 30 s old and at most 5 s ahead, then passes it to the
   plugin once. A resend gets the same results again.
-- With carbs, the plugin adds the carbs first, then checks the bolus against a
-  new bolus context, which counts them. No carbs, no bolus.
+- With carbs, the plugin adds the carbs first, then checks the bolus against
+  the host's recommendation read after them, which counts them. No carbs, no
+  bolus.
 - The signature proves the request is unchanged and comes from the watchface run
   that got the key. It doesn't prove who wears the watch; the host's own checks
   always apply.

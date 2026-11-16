@@ -80,7 +80,7 @@ extension LupedSmartwatchManager {
             return ("refused", .dailyLimit)
         case SmartwatchActionError.exceedsRecommendation:
             return ("refused", .overRecommendation)
-        case SmartwatchActionError.staleContext, SmartwatchActionError.noRecentGlucose:
+        case SmartwatchActionError.noRecentGlucose:
             return ("refused", .noRecentGlucose)
         case SmartwatchActionError.inProgress:
             return ("refused", .inProgress)
@@ -96,25 +96,25 @@ extension LupedSmartwatchManager {
         }
     }
 
-    /// Time allowed for the host's new bolus context once a request's carbs are added.
-    static let carbsContextTimeout: TimeInterval = 15
-    /// Time left for the plugin's and the host's checks once that context is in.
+    /// Time allowed for the host's recommendation once a request's carbs are added.
+    static let carbsRecommendationTimeout: TimeInterval = 15
+    /// Time left for the plugin's and the host's checks once that recommendation is in.
     static let bolusCheckMargin: TimeInterval = 3
 
     /// Whether a bolus with carbs confirmed at `requestedAt` is young enough
     /// that its bolus can still be checked within `window` after the carbs
-    /// and the new context. If not, neither is asked for: carbs without their
+    /// and the host's recommendation. If not, neither is asked for: carbs without their
     /// bolus would be worse than nothing.
     nonisolated static func leavesTimeForBolusAfterCarbs(requestedAt: Date, now: Date, window: ClosedRange<TimeInterval>) -> Bool {
-        now.timeIntervalSince(requestedAt) + carbsContextTimeout + bolusCheckMargin <= window.upperBound
+        now.timeIntervalSince(requestedAt) + carbsRecommendationTimeout + bolusCheckMargin <= window.upperBound
     }
 
     /// A signed bolus the watch chose (LupedKit has checked the signature, timing
     /// and resends): checked with `SmartwatchBolusPolicy` and Luped's limits, then
     /// passed to the host. With carbs, like Loop's and Trio's Apple Watch apps:
-    /// the carbs are added first, then the bolus is checked against a new bolus
-    /// context, whose recommendation includes them; without the carbs there is
-    /// no bolus. The policy checks the switch, request and context age, recent
+    /// the carbs are added first, then the bolus is checked against the host's
+    /// recommendation read after them, which includes them; without the carbs
+    /// there is no bolus. The policy checks the switch, request age, recent
     /// glucose, maximum bolus, recommendation (skipped when `forced`) and rate
     /// limits; the host then applies its own limits.
     @MainActor
@@ -154,43 +154,37 @@ extension LupedSmartwatchManager {
                     answer(carbs.outcome, "refused", carbs.reason)
                     return
                 }
-                // The context issued before the carbs recommends too little:
-                // issue one that counts them.
-                await enqueueHostRead { await $0.issueBolusContext(delegate) }.value
             }
             await passBolus(units, forced: forced, requestedAt: requestedAt, action: action, delegate: delegate)
         }
     }
 
-    /// Checks the bolus against the context last issued, records the attempt and
-    /// asks the host to deliver it.
+    /// Checks the bolus against the host's recommendation, maximum bolus and
+    /// volumes read now, records the attempt and asks the host to deliver it.
     @MainActor
     private func passBolus(_ units: Double, forced: Bool, requestedAt: Date, action: String, delegate: SmartwatchManagerDelegate) async {
-        // The context from every change the host has signalled so far, such as
-        // the one issued after the previous bolus, including changes still
-        // being collected.
-        flushHostChanges()
-        await hostReadTask?.value
+        // Read for this request, after any carbs it brought were added, so the
+        // recommendation counts them and every bolus given so far.
         let latestGlucoseDate = await self.latestGlucoseDate(delegate)
+        let recommendedBolus = try? await delegate.smartwatchManager(self, recommendBolusForCarbs: 0, absorptionTime: nil)
+        let maximumBolus = await delegate.smartwatchManagerMaximumBolus(self)
+        let volumes = await delegate.smartwatchManagerSupportedBolusVolumes(self)
 
         // No suspension from here until the attempt is recorded, so a second
         // request can't pass the same checks meanwhile.
-        // The bolus is checked against the context the plugin issued last;
-        // without one, the policy refuses it as stale.
-        logNote(String(format: "%@ request: %.3f U, confirmed at %@, context issued at %@", forced ? "Forced bolus (recommendation not checked)" : "Bolus", units, String(describing: requestedAt), bolusContext.map { String(describing: $0.issuedAt) } ?? "none"), kind: .info)
-        if bolusContextIssuer.isDelivering {
+        logNote(String(format: "%@ request: %.3f U, confirmed at %@", forced ? "Forced bolus (recommendation not checked)" : "Bolus", units, String(describing: requestedAt)), kind: .info)
+        if isDeliveringBolus {
             // LupedKit passes each signed request on once, so this is another
             // request for the bolus being delivered: that one's result follows.
             logNote("Bolus request answered with inProgress: the same bolus is still being delivered", kind: .error)
             transport.sendResult("\(action):refused", reason: .inProgress)
             return
         }
-        let context = bolusContextIssuer.current
-        let volumes = context?.supportedBolusVolumes ?? []
         let policy = SmartwatchBolusPolicy(
             limits: Self.bolusLimits,
             isAllowed: isLupedRemoteOn && remotePermissions.bolus,
-            currentContext: context,
+            recommendedBolus: recommendedBolus,
+            maximumBolus: maximumBolus,
             latestGlucoseDate: latestGlucoseDate,
             recentDeliveries: remoteHistory.bolusDeliveries,
             roundToSupportedVolume: { Self.roundToSupportedBolusVolume($0, volumes: volumes) }
@@ -202,7 +196,7 @@ extension LupedSmartwatchManager {
             let notAllowedReason = error == .notAllowed ? (isLupedRemoteOn ? "Allow Boluses from Watch is off; " : "Luped Remote is off; ") : ""
             let glucoseAge = error == .noRecentGlucose ? latestGlucoseDate.map { String(format: "newest glucose %.0f min ago; ", Date().timeIntervalSince($0) / 60) } ?? "no glucose; " : ""
             let nextBolus = error == .rateLimited ? remoteHistory.bolusDeliveries.map(\.date).max().map { "5 min between boluses from the watch; next at \(Self.timeText($0.addingTimeInterval(Self.bolusLimits.minimumInterval))); " } ?? "" : ""
-            logNote("Bolus request rejected by Luped's checks: \(error) (\(notAllowedReason)\(glucoseAge)\(nextBolus)requested \(text(units)), \(Self.hostName) recommends \(text(context?.recommendedBolus ?? 0)), maximum bolus \(text(context?.maximumBolus)))", kind: .error)
+            logNote("Bolus request rejected by Luped's checks: \(error) (\(notAllowedReason)\(glucoseAge)\(nextBolus)requested \(text(units)), \(Self.hostName) recommends \(text(recommendedBolus ?? 0)), maximum bolus \(text(maximumBolus)))", kind: .error)
             let answer = Self.answer(for: error)
             transport.sendResult("\(action):\(answer.outcome)", reason: answer.reason)
             return
@@ -210,7 +204,7 @@ extension LupedSmartwatchManager {
             allowed = units
         }
 
-        bolusContextIssuer.beginDelivery()
+        isDeliveringBolus = true
         // Counted for the time between watch boluses from here, whether or not
         // the host reports it delivered: a failure can be uncertain (the pump lost
         // contact mid-bolus), and a resend at once could give it twice. Only a
@@ -220,18 +214,18 @@ extension LupedSmartwatchManager {
         logNote(String(format: "Asking %@ for a %.2f U %@from the watch", Self.hostName, allowed, forced ? "forced bolus (recommendation not checked) " : "bolus "), kind: .info)
         do {
             let delivered = try await delegate.smartwatchManager(self, deliverBolus: allowed)
-            bolusContextIssuer.endDelivery()
+            isDeliveringBolus = false
             remoteHistory.bolusDeliveries = LupedRemoteHistory.bolusDelivered(delivered, attemptedAt: attemptedAt, in: remoteHistory.bolusDeliveries)
             logNote(String(format: "%@ delivered %.2f U requested from the watch", Self.hostName, delivered), kind: .info)
             transport.sendResult("\(action):ok")
         } catch SmartwatchActionError.inProgress {
-            bolusContextIssuer.endDelivery()
+            isDeliveringBolus = false
             // The host sent nothing to the pump: like its other refusals, no gap.
             remoteHistory.bolusDeliveries = LupedRemoteHistory.bolusAttemptRefused(at: attemptedAt, in: remoteHistory.bolusDeliveries)
             logNote("\(Self.hostName) is still delivering another bolus; this request is refused", kind: .error)
             transport.sendResult("\(action):refused", reason: .inProgress)
         } catch {
-            bolusContextIssuer.endDelivery()
+            isDeliveringBolus = false
             // Only a bolus the pump was asked for keeps its attempt for the time
             // between boluses; a refusal by the host's own limits sent nothing.
             if case SmartwatchActionError.deliveryFailed = error {} else {
@@ -241,8 +235,6 @@ extension LupedSmartwatchManager {
             let answer = Self.answer(for: error)
             transport.sendResult("\(action):\(answer.outcome)", reason: answer.reason)
         }
-        // The bolus spent the context: issue the next one.
-        enqueueHostRead { await $0.issueBolusContext(delegate) }
     }
 
     /// Rounds down to a volume the pump supports, as `PumpManager` does by
