@@ -263,21 +263,21 @@ extension LupedSmartwatchManager {
     }
 
     /// Issues the bolus context from the host's recommendation now, its maximum
-    /// bolus and the pump's volumes. The issuer keeps the token while these and
-    /// the newest reading are unchanged; a bolus made against an older state is
+    /// bolus and the pump's volumes. The issuer keeps the context while these and
+    /// the newest reading are unchanged; a bolus without a current context is
     /// refused as a stale context.
     @MainActor
     func issueBolusContext(_ delegate: SmartwatchManagerDelegate) async {
         let recommendedBolus = try? await delegate.smartwatchManager(self, recommendBolusForCarbs: 0, absorptionTime: nil)
         let maximumBolus = await delegate.smartwatchManagerMaximumBolus(self)
         let supportedBolusVolumes = await delegate.smartwatchManagerSupportedBolusVolumes(self)
-        let inputs = SmartwatchBolusContextIssuer.Inputs(
+        bolusContext = bolusContextIssuer.context(
             recommendedBolus: recommendedBolus,
             maximumBolus: maximumBolus,
             supportedBolusVolumes: supportedBolusVolumes,
-            latestGlucoseDate: hostData.latestGlucoseDate
+            latestGlucoseDate: hostData.latestGlucoseDate,
+            now: Date()
         )
-        bolusContext = bolusContextIssuer.context(for: inputs, now: Date())
     }
 
     /// Whether the host has temp targets (Trio), for the settings' temp target

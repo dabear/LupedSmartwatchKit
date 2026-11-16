@@ -57,8 +57,8 @@ public struct LupedRemotePermissions: Equatable, Sendable {
 /// plugins, so moving them changed nothing on the watch.
 extension LupedSmartwatchManager {
     /// Every request must have been confirmed on the watch at most 30 s ago,
-    /// and at most 5 s ahead of the phone's clock.
-    public static let requestWindow = SmartwatchRequestWindow(maximumAge: 30, maximumClockSkew: 5)
+    /// and at most 5 s ahead of the phone's clock: the allowed request ages.
+    public static let requestWindow: ClosedRange<TimeInterval> = -5...30
 
     public static let bolusLimits = SmartwatchBolusPolicy.Limits(
         requestWindow: requestWindow,
@@ -66,11 +66,6 @@ extension LupedSmartwatchManager {
         maximumGlucoseAge: 15 * 60,
         minimumInterval: 5 * 60,
         dailyLimitInMaximumBoluses: 3,
-        // On: the watch doesn't send the token back, so the plugin quotes the
-        // context it issued last. The check then refuses a bolus once a newer
-        // context replaced that one (or none is current), as for a watch that
-        // echoes it.
-        requiresContextToken: true,
         capsAtRecommendation: true
     )
 

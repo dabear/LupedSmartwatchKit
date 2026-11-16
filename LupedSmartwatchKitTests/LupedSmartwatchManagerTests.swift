@@ -64,12 +64,12 @@ final class LupedSmartwatchManagerTests: XCTestCase {
 
     // The host's errors become RESULT outcomes with a reason the watch shows.
     func testHostErrorsBecomeOutcomesWithReasons() {
-        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchCarbEntryError.rateLimited) == ("refused", .tooSoon))
-        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchBolusError.exceedsMaximumBolus) == ("refused", .overMaximum))
-        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchAlertMuteError.notAllowed) == ("refused", .notAllowed))
-        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchPresetError.unknownPreset) == ("refused", .noSuchPreset))
-        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchBolusError.deliveryFailed("pump")) == ("failed", .checkPump), "the pump may have delivered some of it")
-        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchBolusError.refusedByHost("no")) == ("refused", nil))
+        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchActionError.rateLimited) == ("refused", .tooSoon))
+        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchActionError.exceedsMaximum) == ("refused", .overMaximum))
+        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchActionError.notAllowed) == ("refused", .notAllowed))
+        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchActionError.unknownPreset) == ("refused", .noSuchPreset))
+        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchActionError.deliveryFailed("pump")) == ("failed", .checkPump), "the pump may have delivered some of it")
+        XCTAssertTrue(LupedSmartwatchManager.answer(for: SmartwatchActionError.refusedByHost("no")) == ("refused", nil))
     }
 
     // Luped Remote shows IOB and COB whatever the watchface shows.
@@ -96,14 +96,13 @@ final class LupedSmartwatchManagerTests: XCTestCase {
     // Luped's limits are the ones Loop applied to every watch before the checks
     // moved into the plugin, so the watch sees no change.
     func testLupedLimitsAreTheOnesHostsApplied() {
-        XCTAssertEqual(LupedSmartwatchManager.requestWindow, SmartwatchRequestWindow(maximumAge: 30, maximumClockSkew: 5))
+        XCTAssertEqual(LupedSmartwatchManager.requestWindow, -5...30)
         let bolus = LupedSmartwatchManager.bolusLimits
         XCTAssertEqual(bolus.requestWindow, LupedSmartwatchManager.requestWindow)
         XCTAssertEqual(bolus.maximumContextAge, 15 * 60)
         XCTAssertEqual(bolus.maximumGlucoseAge, 15 * 60)
         XCTAssertEqual(bolus.minimumInterval, 5 * 60)
         XCTAssertEqual(bolus.dailyLimitInMaximumBoluses, 3)
-        XCTAssertTrue(bolus.requiresContextToken)
         XCTAssertTrue(bolus.capsAtRecommendation)
         XCTAssertEqual(LupedSmartwatchManager.carbEntryLimits, SmartwatchCarbEntryPolicy.Limits(requestWindow: LupedSmartwatchManager.requestWindow, minimumInterval: 5 * 60))
     }
@@ -392,7 +391,7 @@ final class LupedSmartwatchManagerTests: XCTestCase {
     }
 
     /// With Luped Remote on, presets are read and a bolus context is issued from
-    /// the host's recommendation, maximum bolus and volumes. The token stays
+    /// the host's recommendation, maximum bolus and volumes. The context stays
     /// while they and the newest reading are unchanged.
     /// The changes of one loop cycle arrive one by one; they are read once,
     /// with one recommendation for the bolus context.
@@ -455,13 +454,13 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         manager.hostDataDidChange(.loop)
         manager.flushHostChanges()
         await manager.hostReadTask?.value
-        XCTAssertEqual(manager.bolusContext?.token, context.token, "unchanged inputs keep the token")
+        XCTAssertEqual(manager.bolusContext, context, "unchanged inputs keep the context")
 
         delegate.glucoseSamples.append(sample(125, minutes: 10))
         manager.hostDataDidChange(.glucose)
         manager.flushHostChanges()
         await manager.hostReadTask?.value
-        XCTAssertNotEqual(manager.bolusContext?.token, context.token, "a new reading gives a new token")
+        XCTAssertNotEqual(manager.bolusContext, context, "a new reading gives a new context")
     }
 
     private func glucoseAlert(_ kind: String, _ level: Alert.InterruptionLevel = .timeSensitive, title: String? = nil) -> Alert {
@@ -802,7 +801,7 @@ extension LupedSmartwatchManagerTests {
     /// not toward the daily total.
     func testAFailedBolusStillCountsForTheGap() async throws {
         let (manager, delegate) = await remoteManager(defaults: isolatedDefaults())
-        delegate.bolusError = SmartwatchBolusError.deliveryFailed("lost contact with the pump")
+        delegate.bolusError = SmartwatchActionError.deliveryFailed("lost contact with the pump")
         manager.requestBolus(0.5, requestedAt: Date())
         try await waitUntil { self.logged(delegate, "\(LupedSmartwatchManager.hostName) refused the watch's bolus request (deliveryFailed") }
         XCTAssertEqual(manager.remoteHistory.bolusDeliveries.map(\.units), [0])
@@ -817,7 +816,7 @@ extension LupedSmartwatchManagerTests {
     /// was sent for this request, so it starts no gap.
     func testABolusTheHostAnswersInProgressStartsNoGap() async throws {
         let (manager, delegate) = await remoteManager(defaults: isolatedDefaults())
-        delegate.bolusError = SmartwatchBolusError.inProgress
+        delegate.bolusError = SmartwatchActionError.inProgress
         manager.requestBolus(0.5, requestedAt: Date())
         try await waitUntil { self.logged(delegate, "\(LupedSmartwatchManager.hostName) is still delivering another bolus; this request is refused") }
         XCTAssertEqual(manager.remoteHistory.bolusDeliveries, [])
@@ -890,7 +889,7 @@ extension LupedSmartwatchManagerTests {
         try await waitUntil { self.logged(delegate, "Luped's checks refused the watch's carbs (rateLimited), so the bolus isn't given either") }
         XCTAssertTrue(delegate.logEntries.contains { $0.message.hasPrefix("Carb entry request rejected: rateLimited (5 min between entries from the watch; next at ") })
         XCTAssertFalse(delegate.logEntries.contains { $0.message.hasPrefix("\(LupedSmartwatchManager.hostName) refused the watch's carbs") })
-        XCTAssertTrue(LupedSmartwatchManager.answer(for: LupedRemoteRefusal(error: SmartwatchCarbEntryError.rateLimited)) == ("refused", .tooSoon))
+        XCTAssertTrue(LupedSmartwatchManager.answer(for: LupedRemoteRefusal(error: SmartwatchActionError.rateLimited)) == ("refused", .tooSoon))
         XCTAssertEqual(delegate.events.filter { $0.hasPrefix("carbs") || $0.hasPrefix("bolus") }.count, 1, "neither the carbs nor the bolus was passed on")
     }
 
@@ -898,7 +897,7 @@ extension LupedSmartwatchManagerTests {
     /// gets it back when adding fails.
     func testCarbSlotIsGivenBackWhenAddingFails() async throws {
         let (manager, delegate) = await remoteManager(defaults: isolatedDefaults())
-        delegate.carbEntryError = SmartwatchCarbEntryError.failed("store unavailable")
+        delegate.carbEntryError = SmartwatchActionError.failed("store unavailable")
         manager.requestCarbs(20, requestedAt: Date())
         try await waitUntil { self.logged(delegate, "\(LupedSmartwatchManager.hostName) refused the watch's carb request") }
         XCTAssertNil(manager.remoteHistory.lastCarbEntry)
@@ -1020,7 +1019,7 @@ private final class MockSmartwatchManagerDelegate: SmartwatchManagerDelegate {
     var maximumCarbEntry: Double? = 250
     var supportedBolusVolumes = (1...600).map { Double($0) / 20 }
     var carbAbsorptionTimes: (fast: TimeInterval, medium: TimeInterval, slow: TimeInterval)? = (2 * 3_600, 3 * 3_600, 4 * 3_600)
-    var recommendation: Result<Double, Error> = .failure(SmartwatchBolusError.refusedByHost("no recommendation"))
+    var recommendation: Result<Double, Error> = .failure(SmartwatchActionError.refusedByHost("no recommendation"))
     var recommendationRequests: [Double] = []
 
     func smartwatchManagerDidUpdateState(_ manager: SmartwatchManager) { stateUpdates += 1 }
@@ -1098,7 +1097,7 @@ private final class MockSmartwatchManagerDelegate: SmartwatchManagerDelegate {
         if let carbEntryError { throw carbEntryError }
         return grams
     }
-    func smartwatchManager(_ manager: SmartwatchManager, enactOverride action: SmartwatchPresetAction) async throws {
+    func smartwatchManager(_ manager: SmartwatchManager, enactOverride presetID: String?) async throws {
         events.append("override")
     }
     func smartwatchManager(_ manager: SmartwatchManager, muteAlertsFor duration: TimeInterval) async throws -> Date {

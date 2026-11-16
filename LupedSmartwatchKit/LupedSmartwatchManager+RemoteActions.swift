@@ -41,7 +41,7 @@ extension LupedSmartwatchManager {
             transport.sendResult("mute:refused", reason: .notAllowed)
             return
         }
-        guard Self.requestWindow.contains(requestedAt, now: Date()) else {
+        guard Self.requestWindow.contains(Date().timeIntervalSince(requestedAt)) else {
             logNote(String(format: "Mute request from the watch refused: expiredRequest (confirmed %.0f s ago)", Date().timeIntervalSince(requestedAt)), kind: .error)
             transport.sendResult("mute:refused", reason: .tooOld)
             return
@@ -66,30 +66,30 @@ extension LupedSmartwatchManager {
     /// the reason when it wasn't allowed.
     static func answer(for error: Error) -> (outcome: String, reason: LupedResultReason?) {
         switch refusedError(error) {
-        case SmartwatchAlertMuteError.notAllowed, SmartwatchCarbEntryError.notAllowed, SmartwatchPresetError.notAllowed, SmartwatchBolusError.notAllowed:
+        case SmartwatchActionError.notAllowed:
             return ("refused", .notAllowed)
-        case SmartwatchAlertMuteError.expiredRequest, SmartwatchCarbEntryError.expiredRequest, SmartwatchPresetError.expiredRequest, SmartwatchBolusError.expiredRequest:
+        case SmartwatchActionError.expiredRequest:
             return ("refused", .tooOld)
-        case SmartwatchCarbEntryError.invalidAmount, SmartwatchBolusError.invalidAmount:
+        case SmartwatchActionError.invalidAmount:
             return ("refused", .invalidAmount)
-        case SmartwatchCarbEntryError.exceedsMaximum, SmartwatchBolusError.exceedsMaximumBolus:
+        case SmartwatchActionError.exceedsMaximum:
             return ("refused", .overMaximum)
-        case SmartwatchCarbEntryError.rateLimited, SmartwatchBolusError.rateLimited:
+        case SmartwatchActionError.rateLimited:
             return ("refused", .tooSoon)
-        case SmartwatchBolusError.dailyLimitReached:
+        case SmartwatchActionError.dailyLimitReached:
             return ("refused", .dailyLimit)
-        case SmartwatchBolusError.exceedsRecommendation:
+        case SmartwatchActionError.exceedsRecommendation:
             return ("refused", .overRecommendation)
-        case SmartwatchBolusError.staleContext, SmartwatchBolusError.noRecentGlucose:
+        case SmartwatchActionError.staleContext, SmartwatchActionError.noRecentGlucose:
             return ("refused", .noRecentGlucose)
-        case SmartwatchBolusError.inProgress:
+        case SmartwatchActionError.inProgress:
             return ("refused", .inProgress)
-        case SmartwatchPresetError.unknownPreset:
+        case SmartwatchActionError.unknownPreset:
             return ("refused", .noSuchPreset)
-        case SmartwatchBolusError.deliveryFailed:
+        case SmartwatchActionError.deliveryFailed:
             // The pump may have delivered some or all of it.
             return ("failed", .checkPump)
-        case SmartwatchCarbEntryError.failed, SmartwatchPresetError.failed:
+        case SmartwatchActionError.failed:
             return ("failed", nil)
         default:
             return ("refused", nil)
@@ -105,8 +105,8 @@ extension LupedSmartwatchManager {
     /// that its bolus can still be checked within `window` after the carbs
     /// and the new context. If not, neither is asked for: carbs without their
     /// bolus would be worse than nothing.
-    nonisolated static func leavesTimeForBolusAfterCarbs(requestedAt: Date, now: Date, window: SmartwatchRequestWindow) -> Bool {
-        now.timeIntervalSince(requestedAt) + carbsContextTimeout + bolusCheckMargin <= window.maximumAge
+    nonisolated static func leavesTimeForBolusAfterCarbs(requestedAt: Date, now: Date, window: ClosedRange<TimeInterval>) -> Bool {
+        now.timeIntervalSince(requestedAt) + carbsContextTimeout + bolusCheckMargin <= window.upperBound
     }
 
     /// A signed bolus the watch chose (LupedKit has checked the signature, timing
@@ -138,7 +138,7 @@ extension LupedSmartwatchManager {
             return
         }
         if grams != nil, !Self.leavesTimeForBolusAfterCarbs(requestedAt: requestedAt, now: Date(), window: Self.requestWindow) {
-            logNote(String(format: "Bolus request with carbs refused: confirmed %.0f s ago, too late for the bolus to follow the carbs within %.0f s, so neither is added", Date().timeIntervalSince(requestedAt), Self.requestWindow.maximumAge), kind: .error)
+            logNote(String(format: "Bolus request with carbs refused: confirmed %.0f s ago, too late for the bolus to follow the carbs within %.0f s, so neither is added", Date().timeIntervalSince(requestedAt), Self.requestWindow.upperBound), kind: .error)
             answer("refused", "refused", .tooOld)
             return
         }
@@ -175,11 +175,10 @@ extension LupedSmartwatchManager {
 
         // No suspension from here until the attempt is recorded, so a second
         // request can't pass the same checks meanwhile.
-        // LupedKit doesn't carry a token: the request quotes the context the
-        // plugin issued last. Without one, the policy refuses it as stale.
-        let request = SmartwatchBolusRequest(units: units, contextToken: bolusContext?.token ?? UUID(), requestedAt: requestedAt, isForced: forced)
-        logNote(String(format: "%@ request: %.3f U, confirmed at %@, context %@", forced ? "Forced bolus (recommendation not checked)" : "Bolus", units, String(describing: requestedAt), bolusContext?.token.uuidString ?? "none"), kind: .info)
-        if bolusContextIssuer.isDelivering(request) {
+        // The bolus is checked against the context the plugin issued last;
+        // without one, the policy refuses it as stale.
+        logNote(String(format: "%@ request: %.3f U, confirmed at %@, context issued at %@", forced ? "Forced bolus (recommendation not checked)" : "Bolus", units, String(describing: requestedAt), bolusContext.map { String(describing: $0.issuedAt) } ?? "none"), kind: .info)
+        if bolusContextIssuer.isDelivering {
             // LupedKit passes each signed request on once, so this is another
             // request for the bolus being delivered: that one's result follows.
             logNote("Bolus request answered with inProgress: the same bolus is still being delivered", kind: .error)
@@ -197,13 +196,13 @@ extension LupedSmartwatchManager {
             roundToSupportedVolume: { Self.roundToSupportedBolusVolume($0, volumes: volumes) }
         )
         let allowed: Double
-        switch policy.evaluate(request, now: Date()) {
+        switch policy.evaluate(units: units, requestedAt: requestedAt, isForced: forced, now: Date()) {
         case .failure(let error):
-            let units = { (value: Double?) in value.map { String(format: "%.2f U", $0) } ?? "none" }
+            let text = { (value: Double?) in value.map { String(format: "%.2f U", $0) } ?? "none" }
             let notAllowedReason = error == .notAllowed ? (isLupedRemoteOn ? "Allow Boluses from Watch is off; " : "Luped Remote is off; ") : ""
             let glucoseAge = error == .noRecentGlucose ? latestGlucoseDate.map { String(format: "newest glucose %.0f min ago; ", Date().timeIntervalSince($0) / 60) } ?? "no glucose; " : ""
             let nextBolus = error == .rateLimited ? remoteHistory.bolusDeliveries.map(\.date).max().map { "5 min between boluses from the watch; next at \(Self.timeText($0.addingTimeInterval(Self.bolusLimits.minimumInterval))); " } ?? "" : ""
-            logNote("Bolus request rejected by Luped's checks: \(error) (\(notAllowedReason)\(glucoseAge)\(nextBolus)requested \(units(request.units)), \(Self.hostName) recommends \(units(context?.recommendedBolus ?? 0)), maximum bolus \(units(context?.maximumBolus)))", kind: .error)
+            logNote("Bolus request rejected by Luped's checks: \(error) (\(notAllowedReason)\(glucoseAge)\(nextBolus)requested \(text(units)), \(Self.hostName) recommends \(text(context?.recommendedBolus ?? 0)), maximum bolus \(text(context?.maximumBolus)))", kind: .error)
             let answer = Self.answer(for: error)
             transport.sendResult("\(action):\(answer.outcome)", reason: answer.reason)
             return
@@ -211,7 +210,7 @@ extension LupedSmartwatchManager {
             allowed = units
         }
 
-        bolusContextIssuer.beginDelivery(of: request)
+        bolusContextIssuer.beginDelivery()
         // Counted for the time between watch boluses from here, whether or not
         // the host reports it delivered: a failure can be uncertain (the pump lost
         // contact mid-bolus), and a resend at once could give it twice. Only a
@@ -225,7 +224,7 @@ extension LupedSmartwatchManager {
             remoteHistory.bolusDeliveries = LupedRemoteHistory.bolusDelivered(delivered, attemptedAt: attemptedAt, in: remoteHistory.bolusDeliveries)
             logNote(String(format: "%@ delivered %.2f U requested from the watch", Self.hostName, delivered), kind: .info)
             transport.sendResult("\(action):ok")
-        } catch SmartwatchBolusError.inProgress {
+        } catch SmartwatchActionError.inProgress {
             bolusContextIssuer.endDelivery()
             // The host sent nothing to the pump: like its other refusals, no gap.
             remoteHistory.bolusDeliveries = LupedRemoteHistory.bolusAttemptRefused(at: attemptedAt, in: remoteHistory.bolusDeliveries)
@@ -235,7 +234,7 @@ extension LupedSmartwatchManager {
             bolusContextIssuer.endDelivery()
             // Only a bolus the pump was asked for keeps its attempt for the time
             // between boluses; a refusal by the host's own limits sent nothing.
-            if case SmartwatchBolusError.deliveryFailed = error {} else {
+            if case SmartwatchActionError.deliveryFailed = error {} else {
                 remoteHistory.bolusDeliveries = LupedRemoteHistory.bolusAttemptRefused(at: attemptedAt, in: remoteHistory.bolusDeliveries)
             }
             logNote("\(Self.hostName) refused the watch's bolus request (\(error))", kind: .error)
@@ -321,7 +320,7 @@ extension LupedSmartwatchManager {
     /// the rate-limit slot and asks the host to add them, logging each step.
     ///
     /// - Returns: The grams the host added.
-    /// - Throws: `SmartwatchCarbEntryError` from the checks, or the host's error.
+    /// - Throws: `SmartwatchActionError` from the checks, or the host's error.
     @MainActor
     private func addCarbs(_ grams: Double, absorption: LupedCarbAbsorption?, requestedAt: Date, delegate: SmartwatchManagerDelegate, purpose: String = "") async throws -> Double {
         let absorptionTime = hostAbsorptionTime(absorption)
@@ -345,7 +344,7 @@ extension LupedSmartwatchManager {
             maximumGrams: maximumGrams ?? .infinity,
             lastEntry: previousEntry
         )
-        if case .failure(let error) = policy.evaluate(SmartwatchCarbEntryRequest(grams: grams, requestedAt: requestedAt), now: Date()) {
+        if case .failure(let error) = policy.evaluate(grams: grams, requestedAt: requestedAt, now: Date()) {
             let next = error == .rateLimited ? previousEntry.map { "5 min between entries from the watch; next at \(Self.timeText($0.addingTimeInterval(Self.carbEntryLimits.minimumInterval)))" } : nil
             let detail = [refusal, next].compactMap { $0 }.joined(separator: "; ")
             logNote("Carb entry request rejected: \(error)\(detail.isEmpty ? "" : " (\(detail))")", kind: .error)
@@ -441,10 +440,11 @@ extension LupedSmartwatchManager {
             transport.sendResult("\(kind.action):failed")
             return
         }
-        let presetAction: SmartwatchPresetAction
+        // The preset to start; `nil` ends the running one.
+        let presetID: String?
         switch action {
         case .cancel:
-            presetAction = .cancel
+            presetID = nil
             logNote("\(request): end the running \(kind.noun), confirmed at \(requestedAt)", kind: .info)
         case .start(let wanted):
             let presets = (kind == .override ? hostData.presets?.overrides : hostData.presets?.tempTargets ?? nil) ?? []
@@ -456,7 +456,7 @@ extension LupedSmartwatchManager {
                 transport.sendResult("\(kind.action):refused", reason: .noSuchPreset)
                 return
             }
-            presetAction = .activate(presetID: preset.id)
+            presetID = preset.id
             logNote("\(request): start \"\(preset.name)\", confirmed at \(requestedAt)", kind: .info)
         }
         guard kind.isAllowed(by: remotePermissions) else {
@@ -464,7 +464,7 @@ extension LupedSmartwatchManager {
             transport.sendResult("\(kind.action):refused", reason: .notAllowed)
             return
         }
-        guard Self.requestWindow.contains(requestedAt, now: Date()) else {
+        guard Self.requestWindow.contains(Date().timeIntervalSince(requestedAt)) else {
             logNote(String(format: "%@ rejected: expiredRequest (confirmed %.0f s ago)", request, Date().timeIntervalSince(requestedAt)), kind: .error)
             transport.sendResult("\(kind.action):refused", reason: .tooOld)
             return
@@ -473,9 +473,9 @@ extension LupedSmartwatchManager {
             do {
                 switch kind {
                 case .override:
-                    try await delegate.smartwatchManager(self, enactOverride: presetAction)
+                    try await delegate.smartwatchManager(self, enactOverride: presetID)
                 case .tempTarget:
-                    try await delegate.smartwatchManager(self, enactTempTarget: presetAction)
+                    try await delegate.smartwatchManager(self, enactTempTarget: presetID)
                 }
                 logNote("\(Self.hostName) \(action == .cancel ? "ended the running" : "started the") \(kind.noun) requested from the watch", kind: .info)
                 transport.sendResult("\(kind.action):ok")
