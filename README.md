@@ -73,8 +73,8 @@ plugin decides first:
   Luped Remote and Allow Boluses from Watch are on.
 - Every request must have been confirmed on the watch at most 30 s ago (5 s
   clock skew).
-- Boluses and carbs are checked with LoopKit's `SmartwatchBolusPolicy` and
-  `SmartwatchCarbEntryPolicy` and Luped's limits (`LupedRemotePolicy.swift`):
+- Boluses and carbs are checked with Luped's `SmartwatchBolusPolicy` and
+  `SmartwatchCarbEntryPolicy` (`LupedRemoteChecks.swift`) and its limits (`LupedRemotePolicy.swift`):
   glucose at most 15 minutes old, at most the host's recommendation unless
   forced, 5 minutes between boluses, 3 × the maximum
   bolus per 24 hours, and 5 minutes between carb entries. These are the values

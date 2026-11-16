@@ -60,7 +60,7 @@ extension LupedSmartwatchManager {
     /// and at most 5 s ahead of the phone's clock: the allowed request ages.
     public static let requestWindow: ClosedRange<TimeInterval> = -5...30
 
-    public static let bolusLimits = SmartwatchBolusPolicy.Limits(
+    static let bolusLimits = SmartwatchBolusPolicy.Limits(
         requestWindow: requestWindow,
         maximumGlucoseAge: 15 * 60,
         minimumInterval: 5 * 60,
@@ -68,7 +68,7 @@ extension LupedSmartwatchManager {
         capsAtRecommendation: true
     )
 
-    public static let carbEntryLimits = SmartwatchCarbEntryPolicy.Limits(
+    static let carbEntryLimits = SmartwatchCarbEntryPolicy.Limits(
         requestWindow: requestWindow,
         minimumInterval: 5 * 60
     )

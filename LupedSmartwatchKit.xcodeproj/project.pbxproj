@@ -32,6 +32,8 @@
 		DC703883B4CE7A394D8BA7DB /* LupedSmartwatchManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D753CC92B86D65BECDC39987 /* LupedSmartwatchManager.swift */; };
 		A44D2CAE7D554507A665CCFC /* LupedSmartwatchManager+RemoteActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D1D91AB2A06B4D1AC3DC41 /* LupedSmartwatchManager+RemoteActions.swift */; };
 		5A1E0C7B2D4F4E6A9B3C1D03 /* LupedSmartwatchManager+HostData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0C7B2D4F4E6A9B3C1D04 /* LupedSmartwatchManager+HostData.swift */; };
+		5A1E0C7B2D4F4E6A9B3C1E01 /* LupedRemoteChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0C7B2D4F4E6A9B3C1E02 /* LupedRemoteChecks.swift */; };
+		5A1E0C7B2D4F4E6A9B3C1E03 /* LupedRemoteChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0C7B2D4F4E6A9B3C1E04 /* LupedRemoteChecksTests.swift */; };
 		5A1E0C7B2D4F4E6A9B3C1D01 /* LupedRemotePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0C7B2D4F4E6A9B3C1D02 /* LupedRemotePolicy.swift */; };
 		75404F31F6F9BF164CC74635 /* LupedSetupProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC6D94ED4284D49372170B99 /* LupedSetupProgress.swift */; };
 		F40F953F9EEAC3711421AC0A /* LocalizedString.swift in Sources */ = {isa = PBXBuildFile; fileRef = 841E81D27BFDEC4B8E6BB257 /* LocalizedString.swift */; };
@@ -103,6 +105,8 @@
 		D753CC92B86D65BECDC39987 /* LupedSmartwatchManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LupedSmartwatchManager.swift"; sourceTree = "<group>"; };
 		99D1D91AB2A06B4D1AC3DC41 /* LupedSmartwatchManager+RemoteActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LupedSmartwatchManager+RemoteActions.swift"; sourceTree = "<group>"; };
 		5A1E0C7B2D4F4E6A9B3C1D04 /* LupedSmartwatchManager+HostData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LupedSmartwatchManager+HostData.swift"; sourceTree = "<group>"; };
+		5A1E0C7B2D4F4E6A9B3C1E02 /* LupedRemoteChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LupedRemoteChecks.swift"; sourceTree = "<group>"; };
+		5A1E0C7B2D4F4E6A9B3C1E04 /* LupedRemoteChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LupedRemoteChecksTests.swift"; sourceTree = "<group>"; };
 		5A1E0C7B2D4F4E6A9B3C1D02 /* LupedRemotePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LupedRemotePolicy.swift"; sourceTree = "<group>"; };
 		BC6D94ED4284D49372170B99 /* LupedSetupProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LupedSetupProgress.swift"; sourceTree = "<group>"; };
 		E70A10170C55E9649C1ED093 /* LocalizedString.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocalizedString.swift"; sourceTree = "<group>"; };
@@ -174,6 +178,7 @@
 		398C6DBD3F3A1550BB29AB8F /* LupedSmartwatchKitTests */ = {
 			isa = PBXGroup;
 			children = (
+				5A1E0C7B2D4F4E6A9B3C1E04 /* LupedRemoteChecksTests.swift */,
 				29A25EA7B5B47DC55CE42C4E /* LupedSmartwatchManagerTests.swift */,
 			);
 			path = LupedSmartwatchKitTests;
@@ -220,6 +225,7 @@
 				D753CC92B86D65BECDC39987 /* LupedSmartwatchManager.swift */,
 				99D1D91AB2A06B4D1AC3DC41 /* LupedSmartwatchManager+RemoteActions.swift */,
 				5A1E0C7B2D4F4E6A9B3C1D04 /* LupedSmartwatchManager+HostData.swift */,
+				5A1E0C7B2D4F4E6A9B3C1E02 /* LupedRemoteChecks.swift */,
 				5A1E0C7B2D4F4E6A9B3C1D02 /* LupedRemotePolicy.swift */,
 				BC6D94ED4284D49372170B99 /* LupedSetupProgress.swift */,
 				841E81D27BFDEC4B8E6BB257 /* LocalizedString.swift */,
@@ -373,6 +379,7 @@
 				DC703883B4CE7A394D8BA7DB /* LupedSmartwatchManager.swift in Sources */,
 				A44D2CAE7D554507A665CCFC /* LupedSmartwatchManager+RemoteActions.swift in Sources */,
 				5A1E0C7B2D4F4E6A9B3C1D03 /* LupedSmartwatchManager+HostData.swift in Sources */,
+				5A1E0C7B2D4F4E6A9B3C1E01 /* LupedRemoteChecks.swift in Sources */,
 				5A1E0C7B2D4F4E6A9B3C1D01 /* LupedRemotePolicy.swift in Sources */,
 				75404F31F6F9BF164CC74635 /* LupedSetupProgress.swift in Sources */,
 				F40F953F9EEAC3711421AC0A /* LocalizedString.swift in Sources */,
@@ -383,6 +390,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A1E0C7B2D4F4E6A9B3C1E03 /* LupedRemoteChecksTests.swift in Sources */,
 				15AA3F76C05353BC58A28B43 /* LupedSmartwatchManagerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
