@@ -13,33 +13,6 @@ import UIKit
 /// Where to get the Luped CGM watchface.
 let lupedWatchfaceStoreURL = URL(string: "https://apps.repebble.com/luped-cgm_d47105a3c7c1489895b067ff")!
 
-/// Adds a Pebble. The Pebble app already pairs the watch, so setup only sets
-/// expectations, adds the watch, and confirms that a reading reached it.
-final class LupedSetupNavigationController: UINavigationController, SmartwatchManagerOnboarding, CompletionNotifying {
-    weak var smartwatchManagerOnboardingDelegate: SmartwatchManagerOnboardingDelegate?
-    weak var completionDelegate: CompletionDelegate?
-
-    init() {
-        super.init(nibName: nil, bundle: nil)
-        let model = LupedSetupModel()
-        model.didAdd = { [weak self] manager in
-            // The watch manager is onboarded as soon as it exists; the host
-            // starts sending it snapshots right away.
-            self?.smartwatchManagerOnboardingDelegate?.smartwatchManagerOnboarding(didCreateSmartwatchManager: manager)
-            self?.smartwatchManagerOnboardingDelegate?.smartwatchManagerOnboarding(didOnboardSmartwatchManager: manager)
-        }
-        let view = LupedSetupView(model: model) { [weak self] in
-            guard let self else { return }
-            self.completionDelegate?.completionNotifyingDidComplete(self)
-        }
-        setViewControllers([UIHostingController(rootView: view)], animated: false)
-    }
-
-    required init?(coder aDecoder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
 @MainActor
 final class LupedSetupModel: ObservableObject {
     @Published private(set) var manager: LupedSmartwatchManager?

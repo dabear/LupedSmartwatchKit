@@ -20,19 +20,21 @@ extension LupedSmartwatchManager: @retroactive SmartwatchManagerUI {
         PebbleArtwork.image
     }
 
-    /// The Pebble app pairs the watch, and the watchface finds Loop once Loop
-    /// publishes the Bluetooth service, so setup only explains what is needed,
-    /// adds the watch, and confirms that a reading reached it.
+    /// Adds a Pebble. The Pebble app pairs the watch, and the watchface finds
+    /// the host once it publishes the Bluetooth service, so setup only explains
+    /// what is needed, adds the watch, and confirms that a reading reached it.
     @MainActor
-    public static func setupViewController(bluetoothProvider: BluetoothProvider, displayGlucosePreference: DisplayGlucosePreference, colorPalette: LoopUIColorPalette, allowDebugFeatures: Bool) -> SetupUIResult<SmartwatchManagerViewController, SmartwatchManagerUI> {
-        .userInteractionRequired(LupedSetupNavigationController())
+    public static func setupView(context: SmartwatchManagerUIContext, didCreate: @escaping (SmartwatchManagerUI) -> Void, onDismiss: @escaping () -> Void) -> AnyView {
+        let model = LupedSetupModel()
+        // The host starts sending to the watch manager as soon as it exists.
+        model.didAdd = { manager in didCreate(manager) }
+        return AnyView(LupedSetupView(model: model, finish: onDismiss))
     }
 
     @MainActor
-    public func settingsViewController(bluetoothProvider: BluetoothProvider, displayGlucosePreference: DisplayGlucosePreference, colorPalette: LoopUIColorPalette, allowDebugFeatures: Bool) -> SmartwatchManagerViewController {
-        LupedSettingsNavigationController(manager: self)
+    public func settingsView(context: SmartwatchManagerUIContext, onDismiss: @escaping () -> Void) -> AnyView {
+        AnyView(LupedWatchSettingsView(model: LupedSettingsModel(manager: self), didFinish: onDismiss))
     }
-
 }
 
 /// A drawn Pebble (steel case, black bezel, one left and three right
@@ -101,26 +103,5 @@ enum PebbleArtwork {
             let clockSize = clock.size()
             clock.draw(at: CGPoint(x: screenRect.midX - clockSize.width / 2, y: screenRect.midY - clockSize.height / 2))
         }
-    }
-}
-
-/// Hosts the Pebble settings screens.
-final class LupedSettingsNavigationController: UINavigationController, SmartwatchManagerOnboarding, CompletionNotifying {
-    weak var smartwatchManagerOnboardingDelegate: SmartwatchManagerOnboardingDelegate?
-    weak var completionDelegate: CompletionDelegate?
-
-    init(manager: LupedSmartwatchManager) {
-        super.init(nibName: nil, bundle: nil)
-        let model = LupedSettingsModel(manager: manager)
-        let view = LupedWatchSettingsView(model: model) { [weak self] in
-            guard let self else { return }
-            self.completionDelegate?.completionNotifyingDidComplete(self)
-        }
-        setViewControllers([UIHostingController(rootView: view)], animated: false)
-        navigationBar.prefersLargeTitles = true
-    }
-
-    required init?(coder aDecoder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
     }
 }
