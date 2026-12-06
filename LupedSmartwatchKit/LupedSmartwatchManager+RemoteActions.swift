@@ -18,6 +18,18 @@ extension LupedSmartwatchManager {
     /// Whether Luped Remote is on; without it the plugin never asks the host.
     var isLupedRemoteOn: Bool { Self.linkSettings(settings).remoteEnabled }
 
+    /// The request the host keeps with a watch bolus or carb entry: a short id
+    /// that this plugin's log lines for the command carry, and when the user
+    /// confirmed it on the watch.
+    func watchRequest(confirmedAt: Date) -> DoseMetadata.RemoteRequest {
+        DoseMetadata.RemoteRequest(
+            serviceIdentifier: pluginIdentifier,
+            requestId: String(UUID().uuidString.prefix(8)),
+            requester: localizedTitle,
+            requestedAt: confirmedAt
+        )
+    }
+
     /// Checks the watch's mute request, passes it to the host and logs the outcome.
     @MainActor
     func requestAlertMute(_ duration: TimeInterval, requestedAt: Date?) {
@@ -142,10 +154,12 @@ extension LupedSmartwatchManager {
             answer("refused", "refused", .tooOld)
             return
         }
+        // One request for the command: its carbs and its bolus share the id.
+        let request = watchRequest(confirmedAt: requestedAt)
         Task { @MainActor in
             if let grams {
                 do {
-                    let added = try await addCarbs(grams, absorption: absorption, requestedAt: requestedAt, delegate: delegate, purpose: " before the bolus")
+                    let added = try await addCarbs(grams, absorption: absorption, request: request, delegate: delegate, purpose: " before the bolus")
                     logNote(String(format: "%@ added %g g of carbs requested from the watch", Self.hostName, added), kind: .info)
                     transport.sendResult("carbs:ok")
                 } catch {
@@ -155,14 +169,15 @@ extension LupedSmartwatchManager {
                     return
                 }
             }
-            await passBolus(units, forced: forced, requestedAt: requestedAt, action: action, delegate: delegate)
+            await passBolus(units, forced: forced, request: request, action: action, delegate: delegate)
         }
     }
 
     /// Checks the bolus against the host's recommendation, maximum bolus and
     /// volumes read now, records the attempt and asks the host to deliver it.
     @MainActor
-    private func passBolus(_ units: Double, forced: Bool, requestedAt: Date, action: String, delegate: SmartwatchManagerDelegate) async {
+    private func passBolus(_ units: Double, forced: Bool, request: DoseMetadata.RemoteRequest, action: String, delegate: SmartwatchManagerDelegate) async {
+        let requestedAt = request.requestedAt ?? Date()
         // Read for this request, after any carbs it brought were added, so the
         // recommendation counts them and every bolus given so far.
         let latestGlucoseDate = await self.latestGlucoseDate(delegate)
@@ -172,7 +187,7 @@ extension LupedSmartwatchManager {
 
         // No suspension from here until the attempt is recorded, so a second
         // request can't pass the same checks meanwhile.
-        logNote(String(format: "%@ request: %.3f U, confirmed at %@", forced ? "Forced bolus (recommendation not checked)" : "Bolus", units, String(describing: requestedAt)), kind: .info)
+        logNote(String(format: "%@ request %@: %.3f U, confirmed at %@", forced ? "Forced bolus (recommendation not checked)" : "Bolus", request.requestId ?? "", units, String(describing: requestedAt)), kind: .info)
         if isDeliveringBolus {
             // LupedKit passes each signed request on once, so this is another
             // request for the bolus being delivered: that one's result follows.
@@ -213,7 +228,7 @@ extension LupedSmartwatchManager {
         remoteHistory.bolusDeliveries = LupedRemoteHistory.bolusAttempted(at: attemptedAt, in: remoteHistory.bolusDeliveries)
         logNote(String(format: "Asking %@ for a %.2f U %@from the watch", Self.hostName, allowed, forced ? "forced bolus (recommendation not checked) " : "bolus "), kind: .info)
         do {
-            let delivered = try await delegate.smartwatchManager(self, deliverBolus: allowed)
+            let delivered = try await delegate.smartwatchManager(self, deliverBolus: allowed, request: request)
             isDeliveringBolus = false
             remoteHistory.bolusDeliveries = LupedRemoteHistory.bolusDelivered(delivered, attemptedAt: attemptedAt, in: remoteHistory.bolusDeliveries)
             logNote(String(format: "%@ delivered %.2f U requested from the watch", Self.hostName, delivered), kind: .info)
@@ -314,9 +329,10 @@ extension LupedSmartwatchManager {
     /// - Returns: The grams the host added.
     /// - Throws: `SmartwatchActionError` from the checks, or the host's error.
     @MainActor
-    private func addCarbs(_ grams: Double, absorption: LupedCarbAbsorption?, requestedAt: Date, delegate: SmartwatchManagerDelegate, purpose: String = "") async throws -> Double {
+    private func addCarbs(_ grams: Double, absorption: LupedCarbAbsorption?, request: DoseMetadata.RemoteRequest, delegate: SmartwatchManagerDelegate, purpose: String = "") async throws -> Double {
+        let requestedAt = request.requestedAt ?? Date()
         let absorptionTime = hostAbsorptionTime(absorption)
-        logNote(String(format: "Carb entry request: %.0f g, %@ absorption, confirmed at %@", grams, absorptionTime == nil ? "default" : absorption?.rawValue ?? "default", String(describing: requestedAt)), kind: .info)
+        logNote(String(format: "Carb entry request %@: %.0f g, %@ absorption, confirmed at %@", request.requestId ?? "", grams, absorptionTime == nil ? "default" : absorption?.rawValue ?? "default", String(describing: requestedAt)), kind: .info)
         let maximumGrams = await delegate.smartwatchManagerMaximumCarbEntry(self)
 
         // No suspension from here until the slot is taken.
@@ -347,7 +363,7 @@ extension LupedSmartwatchManager {
         history.lastCarbEntry = Date()
         logNote(String(format: "Asking %@ to add %g g of carbs from the watch%@", Self.hostName, grams, purpose), kind: .info)
         do {
-            return try await delegate.smartwatchManager(self, addCarbEntry: grams, absorptionTime: absorptionTime, date: requestedAt)
+            return try await delegate.smartwatchManager(self, addCarbEntry: grams, absorptionTime: absorptionTime, date: requestedAt, request: request)
         } catch {
             history.lastCarbEntry = previousEntry
             throw error
@@ -375,7 +391,7 @@ extension LupedSmartwatchManager {
         }
         Task { @MainActor in
             do {
-                let grams = try await addCarbs(grams, absorption: absorption, requestedAt: requestedAt, delegate: delegate)
+                let grams = try await addCarbs(grams, absorption: absorption, request: watchRequest(confirmedAt: requestedAt), delegate: delegate)
                 logNote(String(format: "%@ added %g g of carbs requested from the watch", Self.hostName, grams), kind: .info)
                 transport.sendResult("carbs:ok")
             } catch {

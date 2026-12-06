@@ -858,6 +858,24 @@ extension LupedSmartwatchManagerTests {
         XCTAssertNotNil(manager.remoteHistory.lastCarbEntry)
     }
 
+    /// The host gets the watch request with the carbs and the bolus: one id for
+    /// the command, the plugin as its service, and when it was confirmed.
+    func testBolusWithCarbsPassesOneWatchRequest() async throws {
+        let (manager, delegate) = await remoteManager(defaults: isolatedDefaults())
+        let confirmedAt = Date().addingTimeInterval(-2)
+        manager.requestBolus(0.5, grams: 20, requestedAt: confirmedAt)
+        try await waitUntil { delegate.events.contains { $0.hasPrefix("bolus") } }
+        XCTAssertEqual(delegate.requests.count, 2)
+        let carbs = try XCTUnwrap(delegate.requests.first ?? nil)
+        let bolus = try XCTUnwrap(delegate.requests.last ?? nil)
+        XCTAssertEqual(carbs, bolus)
+        XCTAssertEqual(bolus.serviceIdentifier, manager.pluginIdentifier)
+        XCTAssertEqual(bolus.requestedAt, confirmedAt)
+        let id = try XCTUnwrap(bolus.requestId)
+        XCTAssertTrue(delegate.logEntries.contains { $0.message.hasPrefix("Bolus request \(id):") })
+        XCTAssertTrue(delegate.logEntries.contains { $0.message.hasPrefix("Carb entry request \(id):") })
+    }
+
     /// A refusal by Luped's own limits says so, with when the next entry may
     /// come; the watch gets the same answer as before.
     func testLupedsOwnCarbRefusalIsNamedAsSuch() async throws {
@@ -1066,13 +1084,18 @@ private final class MockSmartwatchManagerDelegate: SmartwatchManagerDelegate {
     var bolusError: Error?
     var carbEntryError: Error?
 
-    func smartwatchManager(_ manager: SmartwatchManager, deliverBolus units: Double) async throws -> Double {
+    /// The watch requests the plugin passed with its actions, in order.
+    var requests: [DoseMetadata.RemoteRequest?] = []
+
+    func smartwatchManager(_ manager: SmartwatchManager, deliverBolus units: Double, request: DoseMetadata.RemoteRequest?) async throws -> Double {
         events.append(String(format: "bolus %.2f", units))
+        requests.append(request)
         if let bolusError { throw bolusError }
         return units
     }
-    func smartwatchManager(_ manager: SmartwatchManager, addCarbEntry grams: Double, absorptionTime: TimeInterval?, date: Date) async throws -> Double {
+    func smartwatchManager(_ manager: SmartwatchManager, addCarbEntry grams: Double, absorptionTime: TimeInterval?, date: Date, request: DoseMetadata.RemoteRequest?) async throws -> Double {
         events.append("carbs \(Int(grams)) \(absorptionTime.map { Int($0) } ?? -1)")
+        requests.append(request)
         if let carbEntryError { throw carbEntryError }
         return grams
     }
