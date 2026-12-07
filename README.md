@@ -71,6 +71,9 @@ plugin decides first:
   All are off until turned on, are saved in `rawState`, and are turned off
   again when the Pebble is deleted. No bolus key goes to the watch unless
   Luped Remote and Allow Boluses from Watch are on.
+- A mute from the watch is the host's own mute (in Loop, Mute All Alerts):
+  it silences the phone's alerts too, urgent low included, for the time
+  chosen, until it ends or is ended from the watch or the phone.
 - Every request must have been confirmed on the watch at most 30 s ago (5 s
   clock skew).
 - Boluses and carbs are checked with Luped's `LupedBolusChecks` and
