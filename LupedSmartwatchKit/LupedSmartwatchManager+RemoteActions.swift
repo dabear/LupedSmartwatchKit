@@ -21,8 +21,8 @@ extension LupedSmartwatchManager {
     /// The request the host keeps with a watch bolus or carb entry: a short id
     /// that this plugin's log lines for the command carry, and when the user
     /// confirmed it on the watch.
-    func watchRequest(confirmedAt: Date) -> DoseMetadata.RemoteRequest {
-        DoseMetadata.RemoteRequest(
+    func watchRequest(confirmedAt: Date) -> RemoteRequest {
+        RemoteRequest(
             serviceIdentifier: pluginIdentifier,
             requestId: String(UUID().uuidString.prefix(8)),
             requester: localizedTitle,
@@ -176,7 +176,7 @@ extension LupedSmartwatchManager {
     /// Checks the bolus against the host's recommendation, maximum bolus and
     /// volumes read now, records the attempt and asks the host to deliver it.
     @MainActor
-    private func passBolus(_ units: Double, forced: Bool, request: DoseMetadata.RemoteRequest, action: String, delegate: SmartwatchManagerDelegate) async {
+    private func passBolus(_ units: Double, forced: Bool, request: RemoteRequest, action: String, delegate: SmartwatchManagerDelegate) async {
         let requestedAt = request.requestedAt ?? Date()
         // Read for this request, after any carbs it brought were added, so the
         // recommendation counts them and every bolus given so far.
@@ -329,7 +329,7 @@ extension LupedSmartwatchManager {
     /// - Returns: The grams the host added.
     /// - Throws: `SmartwatchActionError` from the checks, or the host's error.
     @MainActor
-    private func addCarbs(_ grams: Double, absorption: LupedCarbAbsorption?, request: DoseMetadata.RemoteRequest, delegate: SmartwatchManagerDelegate, purpose: String = "") async throws -> Double {
+    private func addCarbs(_ grams: Double, absorption: LupedCarbAbsorption?, request: RemoteRequest, delegate: SmartwatchManagerDelegate, purpose: String = "") async throws -> Double {
         let requestedAt = request.requestedAt ?? Date()
         let absorptionTime = hostAbsorptionTime(absorption)
         logNote(String(format: "Carb entry request %@: %.0f g, %@ absorption, confirmed at %@", request.requestId ?? "", grams, absorptionTime == nil ? "default" : absorption?.rawValue ?? "default", String(describing: requestedAt)), kind: .info)

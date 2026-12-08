@@ -1085,15 +1085,15 @@ private final class MockSmartwatchManagerDelegate: SmartwatchManagerDelegate {
     var carbEntryError: Error?
 
     /// The watch requests the plugin passed with its actions, in order.
-    var requests: [DoseMetadata.RemoteRequest?] = []
+    var requests: [RemoteRequest?] = []
 
-    func smartwatchManager(_ manager: SmartwatchManager, deliverBolus units: Double, request: DoseMetadata.RemoteRequest?) async throws -> Double {
+    func smartwatchManager(_ manager: SmartwatchManager, deliverBolus units: Double, request: RemoteRequest?) async throws -> Double {
         events.append(String(format: "bolus %.2f", units))
         requests.append(request)
         if let bolusError { throw bolusError }
         return units
     }
-    func smartwatchManager(_ manager: SmartwatchManager, addCarbEntry grams: Double, absorptionTime: TimeInterval?, date: Date, request: DoseMetadata.RemoteRequest?) async throws -> Double {
+    func smartwatchManager(_ manager: SmartwatchManager, addCarbEntry grams: Double, absorptionTime: TimeInterval?, date: Date, request: RemoteRequest?) async throws -> Double {
         events.append("carbs \(Int(grams)) \(absorptionTime.map { Int($0) } ?? -1)")
         requests.append(request)
         if let carbEntryError { throw carbEntryError }
