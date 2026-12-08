@@ -24,16 +24,16 @@ extension LupedSmartwatchManager: @retroactive SmartwatchManagerUI {
     /// the host once it publishes the Bluetooth service, so setup only explains
     /// what is needed, adds the watch, and confirms that a reading reached it.
     @MainActor
-    public static func setupView(context: SmartwatchManagerUIContext, didCreate: @escaping (SmartwatchManagerUI) -> Void, onDismiss: @escaping () -> Void) -> AnyView {
+    public static func setupView(didCreate: @escaping (SmartwatchManagerUI) -> Void) -> AnyView {
         let model = LupedSetupModel()
         // The host starts sending to the watch manager as soon as it exists.
         model.didAdd = { manager in didCreate(manager) }
-        return AnyView(LupedSetupView(model: model, finish: onDismiss))
+        return AnyView(LupedSetupView(model: model))
     }
 
     @MainActor
-    public func settingsView(context: SmartwatchManagerUIContext, onDismiss: @escaping () -> Void) -> AnyView {
-        AnyView(LupedWatchSettingsView(model: LupedSettingsModel(manager: self), didFinish: onDismiss))
+    public func settingsView() -> AnyView {
+        AnyView(LupedWatchSettingsView(model: LupedSettingsModel(manager: self)))
     }
 }
 

@@ -28,7 +28,8 @@ final class LupedSetupModel: ObservableObject {
 
 struct LupedSetupView: View {
     @ObservedObject var model: LupedSetupModel
-    var finish: () -> Void
+    /// The host's (`SmartwatchManagerUI`): closes setup.
+    @Environment(\.dismissAction) var finish
 
     var body: some View {
         if let manager = model.manager {

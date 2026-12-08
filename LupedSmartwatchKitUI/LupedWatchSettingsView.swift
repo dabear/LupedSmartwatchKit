@@ -32,7 +32,8 @@ final class LupedSettingsModel: ObservableObject {
 /// Settings → Devices → Pebble: controls the Pebble watchface transport.
 struct LupedWatchSettingsView: View {
     @ObservedObject var model: LupedSettingsModel
-    var didFinish: () -> Void
+    /// The host's (`SmartwatchManagerUI`): closes the settings.
+    @Environment(\.dismissAction) var didFinish
     @State private var confirmingDelete = false
 
     private var transport: LupedTransport { model.manager.transport }
