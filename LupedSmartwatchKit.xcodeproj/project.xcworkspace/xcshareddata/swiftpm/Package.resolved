@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/dabear/elbbepTransport.git",
       "state" : {
-        "revision" : "38aaf269e495af3a5fab1ad23de0e574c8fc57b3",
-        "version" : "1.4.12"
+        "revision" : "b8c560bdb8a15c41eb45446273db5e43ad61a3b7",
+        "version" : "1.4.13"
       }
     }
   ],
