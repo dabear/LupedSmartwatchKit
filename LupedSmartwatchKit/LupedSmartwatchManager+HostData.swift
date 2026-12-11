@@ -26,6 +26,8 @@ struct LupedHostData {
     var loopState: SmartwatchLoopState?
     var therapy: Therapy?
     var presets: Presets?
+    /// When the host's alert mute ends; `nil` when alerts aren't muted.
+    var alertMuteEnd: Date?
     /// `nil` for a host whose carbs have no per-entry absorption time (Trio),
     /// or whose times aren't usable: Luped Remote then doesn't ask for one.
     var carbAbsorptionTimes: CarbAbsorptionTimes?
@@ -145,8 +147,7 @@ extension LupedSmartwatchManager {
     /// the host has signalled.
     @MainActor
     public func hostDataDidChange(_ changes: SmartwatchHostDataChange) {
-        // The alert mute isn't shown on the watch.
-        guard !changes.isDisjoint(with: [.glucose, .loop, .presets, .settings]) else { return }
+        guard !changes.isDisjoint(with: [.glucose, .loop, .presets, .settings, .alertMute]) else { return }
         pendingHostChanges.formUnion(changes)
         guard changes != .all, Self.hostChangeCoalescingInterval > 0 else {
             flushHostChanges()
@@ -229,6 +230,13 @@ extension LupedSmartwatchManager {
                 correctionRange: await delegate.smartwatchManagerCorrectionRange(self)
             )
         }
+        // Only Luped Remote shows the mute (its menu offers End mute).
+        if !reads.remote {
+            hostData.alertMuteEnd = nil
+        } else if changes.contains(.alertMute) {
+            let end = await delegate.smartwatchManagerAlertMuteEnd(self)
+            hostData.alertMuteEnd = end.flatMap { $0 > Date() ? $0 : nil }
+        }
         if !reads.remote {
             hostData.presets = nil
         } else if changes.contains(.presets) {
@@ -304,7 +312,8 @@ extension LupedSmartwatchManager {
             // nil hides temp targets on the watch: a host without them (Loop).
             tempTargetPresets: presets.flatMap { presets in presets.tempTargets.map { LupedHostData.lupedPresets($0, active: presets.activeTempTarget) } },
             // Without absorption times (Trio), Luped Remote doesn't ask how fast carbs are absorbed.
-            usesCarbAbsorption: hostData.carbAbsorptionTimes != nil
+            usesCarbAbsorption: hostData.carbAbsorptionTimes != nil,
+            alertsMutedUntil: linkSettings.remoteEnabled ? hostData.alertMuteEnd : nil
         )
     }
 

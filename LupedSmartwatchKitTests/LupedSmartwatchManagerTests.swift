@@ -347,7 +347,37 @@ final class LupedSmartwatchManagerTests: XCTestCase {
         manager.hostDataDidChange(.alertMute)
         manager.flushHostChanges()
         await manager.hostReadTask?.value
-        XCTAssertEqual(delegate.reads, [], "the watch doesn't show the mute")
+        XCTAssertEqual(delegate.reads, [], "only Luped Remote shows the mute")
+    }
+
+    /// Luped Remote is told when the host's alert mute ends, so its menu can offer End mute.
+    func testAlertMuteEndReachesLupedRemote() async throws {
+        let manager = LupedSmartwatchManager(settings: LupedSettings(isEnabled: false))
+        manager.settings.remoteEnabled = true
+        let delegate = MockSmartwatchManagerDelegate()
+        manager.smartwatchManagerDelegate = delegate
+        delegate.displayUnit = .milligramsPerDeciliter
+        delegate.glucoseSamples = [sample(120, minutes: 5)]
+        let end = Date(timeIntervalSinceNow: 1_800)
+
+        delegate.alertMuteEnd = end
+        manager.hostDataDidChange(.alertMute)
+        manager.flushHostChanges()
+        await manager.hostReadTask?.value
+        XCTAssertEqual(manager.hostData.alertMuteEnd, end)
+        XCTAssertEqual(try XCTUnwrap(manager.lupedSnapshot()).alertsMutedUntil, end)
+
+        delegate.alertMuteEnd = nil
+        manager.hostDataDidChange(.alertMute)
+        manager.flushHostChanges()
+        await manager.hostReadTask?.value
+        XCTAssertNil(try XCTUnwrap(manager.lupedSnapshot()).alertsMutedUntil)
+
+        delegate.alertMuteEnd = Date(timeIntervalSinceNow: -60)
+        manager.hostDataDidChange(.alertMute)
+        manager.flushHostChanges()
+        await manager.hostReadTask?.value
+        XCTAssertNil(manager.hostData.alertMuteEnd, "a mute that has ended isn't sent")
     }
 
     private func curve(_ values: [Double], start: Date = Date(timeIntervalSince1970: 1_800_000_000)) -> [PredictedGlucoseValue] {
@@ -1060,7 +1090,11 @@ private final class MockSmartwatchManagerDelegate: SmartwatchManagerDelegate {
         return []
     }
     func smartwatchManagerActiveOverride(_ manager: SmartwatchManager) async -> TemporaryScheduleOverride? { nil }
-    func smartwatchManagerAlertMuteEnd(_ manager: SmartwatchManager) async -> Date? { nil }
+    var alertMuteEnd: Date?
+    func smartwatchManagerAlertMuteEnd(_ manager: SmartwatchManager) async -> Date? {
+        reads.append("mute")
+        return alertMuteEnd
+    }
     func smartwatchManagerMaximumBolus(_ manager: SmartwatchManager) async -> Double? { maximumBolus }
     func smartwatchManagerMaximumCarbEntry(_ manager: SmartwatchManager) async -> Double? { maximumCarbEntry }
     func smartwatchManagerSupportedBolusVolumes(_ manager: SmartwatchManager) async -> [Double] { supportedBolusVolumes }

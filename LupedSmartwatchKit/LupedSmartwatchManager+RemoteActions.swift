@@ -65,6 +65,8 @@ extension LupedSmartwatchManager {
                 // A duration of 0 (mute:cancel) ends the mute.
                 logNote(duration > 0 ? "\(Self.hostName) alerts muted from the watch until \(time)" : "\(Self.hostName) alerts unmuted from the watch at \(time)", kind: .info)
                 transport.sendResult("mute:ok")
+                // The host signals its own mute change; reading it here too keeps the watch's menu right if it doesn't.
+                hostDataDidChange(.alertMute)
             } catch {
                 logNote("\(Self.hostName) refused the watch's mute request (\(error))", kind: .error)
                 let answer = Self.answer(for: error)
